@@ -1,0 +1,69 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ringo_calculator/logic/lyrics_engine.dart';
+import 'package:ringo_calculator/models/lyric_line.dart';
+
+LyricLine line(
+  String lyric,
+  double start, {
+  double delay = 0.1,
+  bool newLine = false,
+  String color = 'black',
+}) {
+  return LyricLine(
+    lyric: lyric,
+    startTime: start,
+    charDelay: delay,
+    newLine: newLine,
+    colorName: color,
+  );
+}
+
+void main() {
+  final lines = [
+    line('Hello ', 0, newLine: true),
+    line('world', 1),
+    line('Second ', 2, newLine: true, color: 'red'),
+    line('line', 3),
+  ];
+
+  test('nothing before the first line', () {
+    expect(lyricsFrameAt(lines, -1).displayText, '');
+    expect(lyricsFrameAt(const [], 5).displayText, '');
+  });
+
+  test('types characters over time', () {
+    expect(lyricsFrameAt(lines, 0.15).displayText, 'He');
+    expect(lyricsFrameAt(lines, 0.25).displayText, 'Hel');
+  });
+
+  test('appends fragments of the same display line', () {
+    expect(lyricsFrameAt(lines, 1.0).displayText, 'Hello w');
+  });
+
+  test('newLine resets the display', () {
+    expect(lyricsFrameAt(lines, 2.0).displayText, 'S');
+  });
+
+  test('color follows the current fragment', () {
+    expect(lyricsFrameAt(lines, 2.0).colorName, 'red');
+    expect(lyricsFrameAt(lines, 0.0).colorName, 'black');
+  });
+
+  test('finished only at the end of the last line', () {
+    expect(lyricsFrameAt(lines, 3.0).finished, isFalse);
+    expect(lyricsFrameAt(lines, 3.5).finished, isTrue);
+  });
+
+  test('karaoke grouping merges fragments into full lines', () {
+    final groups = groupKaraokeLines(lines);
+    expect(groups.map((g) => g.text).toList(), ['Hello world', 'Second line']);
+    expect(groups[1].colorName, 'red');
+  });
+
+  test('karaoke index follows the position', () {
+    final groups = groupKaraokeLines(lines);
+    expect(karaokeIndexAt(groups, -1), -1);
+    expect(karaokeIndexAt(groups, 0.5), 0);
+    expect(karaokeIndexAt(groups, 2.5), 1);
+  });
+}

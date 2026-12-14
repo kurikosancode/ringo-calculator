@@ -1,0 +1,324 @@
+[
+  {
+    "lyric": "So tell me",
+    "startTime": 0.0,
+    "charDelay": 0.080,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "where do I start",
+    "startTime": 1.1605653762817383,
+    "charDelay": 0.085,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "'Cause it's ",
+    "startTime": 3.50,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "breaking ",
+    "startTime": 4.321148633956909,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "my heart",
+    "startTime": 5.15,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+
+  {
+    "lyric": "Don't ",
+    "startTime": 7.496093511581421,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "wan",
+    "startTime": 7.869797945022583,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 8.279783248901367,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "let ",
+    "startTime": 8.65,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "her",
+    "startTime": 9.50,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "goooooooooooooooo",
+    "startTime": 10.351648569107056,
+    "charDelay": 0.125,
+    "newLine": true,
+    "color": "black"
+  },
+
+  {
+    "lyric": "Maybe ",
+    "startTime": 13.80,
+    "charDelay": 0.075,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "my love",
+    "startTime": 14.65,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "will come ",
+    "startTime": 15.85,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "back ",
+    "startTime": 16.650209665298462,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "some",
+    "startTime": 17.75,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "day",
+    "startTime": 18.21828317642212,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+
+  {
+    "lyric": "On",
+    "startTime": 20.20,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "red"
+  },
+  {
+    "lyric": "ly ",
+    "startTime": 20.95,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "hea",
+    "startTime": 21.45,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "ven ",
+    "startTime": 22.25,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "knows",
+    "startTime": 23.10,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "red"
+  },
+
+  {
+    "lyric": "Maybe ",
+    "startTime": 26.55460214614868,
+    "charDelay": 0.075,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "our ",
+    "startTime": 27.363540410995483,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "hearts ",
+    "startTime": 27.73976230621338,
+    "charDelay": 0.080,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "will",
+    "startTime": 28.890563249588013,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "find ",
+    "startTime": 29.339892625808716,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "their ",
+    "startTime": 30.48078441619873,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "way",
+    "startTime": 30.970152378082275,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+
+  {
+    "lyric": "But ",
+    "startTime": 32.58642029762268,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "red"
+  },
+  {
+    "lyric": "on",
+    "startTime": 32.90,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "ly ",
+    "startTime": 33.70,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "hea",
+    "startTime": 34.10,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "ven ",
+    "startTime": 34.95006561279297,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "knows",
+    "startTime": 35.75,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "red"
+  },
+
+  {
+    "lyric": "And ",
+    "startTime": 38.96429514884949,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "all ",
+    "startTime": 39.310202836990356,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "I can do",
+    "startTime": 39.68024778366089,
+    "charDelay": 0.100,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "is hope ",
+    "startTime": 41.60,
+    "charDelay": 0.080,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "and ",
+    "startTime": 43.15,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "pray",
+    "startTime": 43.95,
+    "charDelay": 0.075,
+    "newLine": false,
+    "color": "black"
+  },
+
+  {
+    "lyric": "'Cause ",
+    "startTime": 46.84025573730469,
+    "charDelay": 0.070,
+    "newLine": true,
+    "color": "red"
+  },
+  {
+    "lyric": "hea",
+    "startTime": 47.23840832710266,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "ven ",
+    "startTime": 47.600828886032104,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  },
+  {
+    "lyric": "knows",
+    "startTime": 47.99529314041138,
+    "charDelay": 0.070,
+    "newLine": false,
+    "color": "red"
+  }
+]
