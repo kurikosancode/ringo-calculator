@@ -5,15 +5,28 @@ the original Flutter project with a cleaner architecture and a few new features.
 
 ## How it works
 
-- **Lyrics mode (default)**: the keypad doubles as a karaoke controller.
-  - `=` plays the song and types out the timed lyrics character by character
-  - `C` shows a customizable "clear message" (red), `%` stops playback
-  - `(` opens settings, `)` opens the song library
-  - any other key appends text to the display while nothing is playing
-- **Calculator mode**: long-press `.` to toggle. A scientific row adds
-  `sin cos tan √ ln log π e ^`, a DEG/RAD switch and a history list.
+The app has two modes that share the same calculator-looking keypad:
+
+- **Disguised calculator (default)**: looks and behaves exactly like a normal
+  calculator — digits, operators, parentheses, `%` and `C` all work as input.
+  The only difference is `=`: instead of evaluating, it plays the selected
+  song and types its lyrics into the display **one line at a time**,
+  character by character, in sync with the music. Nothing on screen reveals
+  a music player (no title, seek bar or buttons), and lyrics are never shown
+  before `=` is pressed.
+  Hidden controls in this mode: hold `(` for settings, hold `)` for the song
+  library, hold `.` to unlock the real calculator. While a song plays, `%`
+  stops it and `C` shows your custom clear message.
+- **Real calculator**: hold `.` to switch. `=` evaluates normally, with a
+  live result preview and long-press `C` to delete one character. The
+  scientific row (`sin cos tan √ ln log π e ^`, DEG/RAD, history) only
+  appears in **landscape** — portrait stays a plain basic calculator.
+  Switching to this mode silences any playing song.
 - Songs can be **searched, favorited and imported** (a lyrics `.json` plus an
-  optional matching `.mp3`) from the song library.
+  optional matching `.mp3`). The library also shows recently played songs and
+  resume positions (`=` resumes where a song was left).
+- Settings include dark mode, volume, keep-screen-on, first-run control
+  hints, lyric text size and typing speed.
 
 ## Project layout
 
@@ -29,16 +42,17 @@ lib/
     settings_service.dart  # typed shared_preferences access
     song_repository.dart   # bundled assets + imported songs on disk
   screens/                 # calculator screen, settings and song picker sheets
-  widgets/                 # display, keypad, playback bar, karaoke panel
+  widgets/                 # display, keypad, scientific row
 assets/
   json/                    # per-song lyric timings
   songs/                   # per-song MP3s
   options/                 # default clear messages
-test/                      # unit tests for the lyrics engine and math evaluator
+  images/                  # logo + generated app icon source
+test/                      # unit tests for the controller, lyrics engine, math evaluator
 ```
 
-Lyrics timing is computed purely from the audio playback position, so pause,
-seek, speed changes and karaoke highlighting all stay in sync.
+Lyrics timing is computed purely from the audio playback position, so the
+typed line stays in sync with the song.
 
 ## Build
 
@@ -65,6 +79,18 @@ The Android APK output is `build/app/outputs/flutter-apk/app-release.apk`.
 - `compileSdk` is 35 because `audioplayers` and
   `flutter_plugin_android_lifecycle` compile against it.
 - `file_picker` is pinned to 8.x for compatibility with Flutter 3.24.
+- `wakelock_plus` is pinned to 1.3.3 for the same reason (it keeps the
+  transitive `package_info_plus` on a Flutter 3.24-compatible version).
+- Launcher icons and the native splash screen are generated from
+  `assets/images/logo.png` / `assets/images/app_icon.png` with
+  `flutter_launcher_icons` and `flutter_native_splash`.
+- Release builds are signed with an upload keystore when
+  `android/key.properties` exists. On this machine the keystore lives outside
+  the repo at `%USERPROFILE%\.ringo-calculator\upload-keystore.jks` and
+  `key.properties` is gitignored. Back both up somewhere safe: losing them
+  means future updates cannot be installed over this signed APK. Without
+  `key.properties`, release builds fall back to debug signing so the project
+  still builds elsewhere.
 
 ## Data notes
 

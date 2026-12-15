@@ -73,8 +73,7 @@ class _Token {
 
 bool _isDigit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
 
-bool _isLetter(String c) =>
-    RegExp(r'[a-zA-Z]').hasMatch(c);
+bool _isLetter(String c) => RegExp(r'[a-zA-Z]').hasMatch(c);
 
 List<_Token> _tokenize(String input) {
   final tokens = <_Token>[];
@@ -152,7 +151,9 @@ class _Parser {
 
   bool _matchOperator(String op) {
     final token = _peek;
-    if (token != null && token.type == _TokenType.operator && token.text == op) {
+    if (token != null &&
+        token.type == _TokenType.operator &&
+        token.text == op) {
       _pos++;
       return true;
     }
@@ -278,11 +279,9 @@ class _Parser {
     }
   }
 
-  double _toRadians(double value) =>
-      degrees ? value * math.pi / 180 : value;
+  double _toRadians(double value) => degrees ? value * math.pi / 180 : value;
 
-  double _fromRadians(double value) =>
-      degrees ? value * 180 / math.pi : value;
+  double _fromRadians(double value) => degrees ? value * 180 / math.pi : value;
 
   double _applyFunction(String name, double x) {
     switch (name) {

@@ -36,6 +36,17 @@ void main() {
     expect(lyricsFrameAt(lines, 0.25).displayText, 'Hel');
   });
 
+  test('typing speed scales the character delay', () {
+    expect(
+      lyricsFrameAt(lines, 0.19, typingSpeed: 2).displayText,
+      'Hell',
+    );
+    expect(
+      lyricsFrameAt(lines, 0.15, typingSpeed: 0.5).displayText,
+      'H',
+    );
+  });
+
   test('appends fragments of the same display line', () {
     expect(lyricsFrameAt(lines, 1.0).displayText, 'Hello w');
   });

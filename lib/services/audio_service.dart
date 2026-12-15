@@ -3,7 +3,9 @@ import 'package:audioplayers/audioplayers.dart';
 /// Thin wrapper around [AudioPlayer] so the rest of the app never talks to
 /// the audio plugin directly.
 class AudioService {
-  final AudioPlayer _player = AudioPlayer();
+  // Lazy so tests/subclasses can override the API without constructing the
+  // platform player.
+  late final AudioPlayer _player = AudioPlayer();
 
   Stream<Duration> get positionStream => _player.onPositionChanged;
   Stream<Duration> get durationStream => _player.onDurationChanged;

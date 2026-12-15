@@ -39,6 +39,11 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
     super.dispose();
   }
 
+  String _formatDuration(double seconds) {
+    final total = seconds.round();
+    return '${total ~/ 60}:${(total % 60).toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -87,6 +92,42 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                 ],
               ),
             ),
+            if (_query.isEmpty && controller.recentSongs.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Recently played',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 38,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: controller.recentSongs.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final song = controller.recentSongs[index];
+                    return ActionChip(
+                      avatar: const Icon(Icons.history, size: 18),
+                      label: Text(song.title),
+                      onPressed: () async {
+                        await controller.selectSong(song);
+                        if (context.mounted) {
+                          Navigator.pop(context);
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Expanded(
               child: songs.isEmpty
                   ? Center(
@@ -100,9 +141,9 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                       itemCount: songs.length,
                       itemBuilder: (context, index) {
                         final song = songs[index];
-                        final isCurrent =
-                            controller.currentSong?.id == song.id;
+                        final isCurrent = controller.currentSong?.id == song.id;
                         final isFavorite = controller.isFavorite(song);
+                        final savedPosition = controller.savedPositionFor(song);
                         return ListTile(
                           leading: IconButton(
                             icon: Icon(
@@ -120,7 +161,8 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                           subtitle: Text(
                             '${song.lyrics.length} lyric segments'
                             '${song.hasAudio ? '' : ' · no audio'}'
-                            '${song.isImported ? ' · imported' : ''}',
+                            '${song.isImported ? ' · imported' : ''}'
+                            '${savedPosition != null && savedPosition >= 2 ? ' · resume ${_formatDuration(savedPosition)}' : ''}',
                           ),
                           trailing: song.isImported
                               ? IconButton(
@@ -128,9 +170,7 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                                   tooltip: 'Delete imported song',
                                   onPressed: () => controller.deleteSong(song),
                                 )
-                              : (isCurrent
-                                  ? const Icon(Icons.check)
-                                  : null),
+                              : (isCurrent ? const Icon(Icons.check) : null),
                           onTap: () async {
                             await controller.selectSong(song);
                             if (context.mounted) {
@@ -165,17 +205,16 @@ Future<void> pickAndImportSong(
   }
 
   final files = result.files.where((file) => file.path != null).toList();
-  final jsonFiles = files
-      .where((file) => file.extension?.toLowerCase() == 'json')
-      .toList();
-  final mp3Files = files
-      .where((file) => file.extension?.toLowerCase() == 'mp3')
-      .toList();
+  final jsonFiles =
+      files.where((file) => file.extension?.toLowerCase() == 'json').toList();
+  final mp3Files =
+      files.where((file) => file.extension?.toLowerCase() == 'mp3').toList();
 
   if (jsonFiles.length != 1) {
     messenger?.showSnackBar(
       const SnackBar(
-        content: Text('Select exactly one lyrics .json file, plus optionally its .mp3.'),
+        content: Text(
+            'Select exactly one lyrics .json file, plus optionally its .mp3.'),
       ),
     );
     return;

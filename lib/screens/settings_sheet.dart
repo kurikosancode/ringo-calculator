@@ -66,14 +66,6 @@ class _SettingsSheet extends StatelessWidget {
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.lyrics_outlined),
-                title: const Text('Karaoke lines'),
-                subtitle: const Text('Show the current and upcoming lyric lines'),
-                value: controller.karaokeEnabled,
-                onChanged: controller.setKaraokeEnabled,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.dark_mode_outlined),
                 title: const Text('Dark mode'),
                 value: controller.darkMode,
@@ -86,6 +78,51 @@ class _SettingsSheet extends StatelessWidget {
                 subtitle: Slider(
                   value: controller.volume,
                   onChanged: controller.setVolume,
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.stay_current_portrait_outlined),
+                title: const Text('Keep screen on'),
+                subtitle: const Text('While a song is playing'),
+                value: controller.keepScreenAwakeEnabled,
+                onChanged: controller.setKeepScreenAwakeEnabled,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.tips_and_updates_outlined),
+                title: const Text('Show control hints'),
+                value: controller.showHints,
+                onChanged: controller.setShowHints,
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.format_size),
+                title: Text(
+                  'Lyrics text size · ${(controller.lyricsFontScale * 100).round()}%',
+                ),
+                subtitle: Slider(
+                  value: controller.lyricsFontScale,
+                  min: 0.8,
+                  max: 1.5,
+                  divisions: 7,
+                  label: '${(controller.lyricsFontScale * 100).round()}%',
+                  onChanged: controller.setLyricsFontScale,
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.speed_outlined),
+                title: Text(
+                  'Typing speed · ${controller.typingSpeed.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')}x',
+                ),
+                subtitle: Slider(
+                  value: controller.typingSpeed,
+                  min: 0.5,
+                  max: 2.0,
+                  divisions: 6,
+                  label: '${controller.typingSpeed.toStringAsFixed(2)}x',
+                  onChanged: controller.setTypingSpeed,
                 ),
               ),
               const Divider(),
@@ -145,9 +182,10 @@ class _SettingsSheet extends StatelessWidget {
               const ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.calculate_outlined),
-                title: Text('Long-press "."'),
-                subtitle:
-                    Text('Switches between lyrics mode and calculator mode'),
+                title: Text('Mode and editing shortcuts'),
+                subtitle: Text(
+                  'Long-press "." switches modes. In the disguised calculator, long-press "(" opens settings and ")" opens songs; long-press "C" deletes one character.',
+                ),
               ),
             ],
           ),

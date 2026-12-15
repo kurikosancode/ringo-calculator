@@ -18,11 +18,16 @@ class DisplayArea extends StatelessWidget {
       controller.displayColorName,
       fallback: theme.colorScheme.onSurface,
     );
-    final fontSize = text.length > 60
+    final baseFontSize = text.length > 60
         ? 20.0
         : text.length > 32
             ? 26.0
-            : 30.0;
+            : 32.0;
+    final fontSize = controller.mode == AppMode.lyrics
+        ? baseFontSize * controller.lyricsFontScale
+        : baseFontSize;
+    final preview = controller.calculatorPreview;
+    final showPreview = preview != null && preview != text;
 
     return Container(
       width: double.infinity,
@@ -30,14 +35,31 @@ class DisplayArea extends StatelessWidget {
       alignment: Alignment.bottomRight,
       child: SingleChildScrollView(
         reverse: true,
-        child: Text(
-          text.isEmpty ? ' ' : text,
-          textAlign: TextAlign.right,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              text.isEmpty ? ' ' : text,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w500,
+                color: color,
+              ),
+            ),
+            if (showPreview) ...[
+              const SizedBox(height: 4),
+              Text(
+                '= $preview',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

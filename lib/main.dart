@@ -10,7 +10,9 @@ import 'services/song_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // All orientations allowed: portrait is the plain calculator, landscape
+  // reveals the scientific row in calculator mode.
+  await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
 
   final settings = await SettingsService.load();
   final controller = AppController(
@@ -41,8 +43,7 @@ class RingoApp extends StatelessWidget {
           theme: ThemeData(
             useMaterial3: true,
             brightness: Brightness.light,
-            colorScheme:
-                ColorScheme.fromSeed(seedColor: Colors.blueGrey),
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.blueGrey),
             scaffoldBackgroundColor: Colors.white,
           ),
           darkTheme: ThemeData(

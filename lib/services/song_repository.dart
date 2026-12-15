@@ -78,8 +78,7 @@ class SongRepository {
             id: meta.id,
             title: meta.title,
             lyrics: lyrics,
-            audioFilePath:
-                await audioFile.exists() ? audioFile.path : null,
+            audioFilePath: await audioFile.exists() ? audioFile.path : null,
             isImported: true,
           ),
         );

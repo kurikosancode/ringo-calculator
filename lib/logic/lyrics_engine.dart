@@ -28,7 +28,12 @@ class LyricsFrame {
 ///
 /// This is a pure function of the position, so pausing, seeking and changing
 /// the playback speed all work without any timers drifting out of sync.
-LyricsFrame lyricsFrameAt(List<LyricLine> lines, double position) {
+LyricsFrame lyricsFrameAt(
+  List<LyricLine> lines,
+  double position, {
+  double typingSpeed = 1,
+}) {
+  final effectiveSpeed = typingSpeed.clamp(0.5, 2.0).toDouble();
   if (lines.isEmpty) {
     return LyricsFrame.empty;
   }
@@ -63,9 +68,8 @@ LyricsFrame lyricsFrameAt(List<LyricLine> lines, double position) {
 
   final current = lines[index];
   final elapsed = position - current.startTime;
-  final chars = elapsed < 0
-      ? 0
-      : (elapsed / current.charDelay).floor() + 1;
+  final effectiveDelay = current.charDelay / effectiveSpeed;
+  final chars = elapsed < 0 ? 0 : (elapsed / effectiveDelay).floor() + 1;
   final visible = chars.clamp(0, current.lyric.length);
   buffer.write(current.lyric.substring(0, visible));
 
@@ -73,8 +77,7 @@ LyricsFrame lyricsFrameAt(List<LyricLine> lines, double position) {
     displayText: buffer.toString(),
     colorName: current.colorName,
     currentLineIndex: index,
-    finished:
-        index == lines.length - 1 && visible >= current.lyric.length,
+    finished: index == lines.length - 1 && visible >= current.lyric.length,
   );
 }
 

@@ -30,13 +30,18 @@ class SettingsService {
   static const _clearTextListKey = 'clearTextList';
   static const _favoritesKey = 'favoriteSongIds';
   static const _importedSongsKey = 'importedSongs';
-  static const _karaokeKey = 'karaokeEnabled';
   static const _darkModeKey = 'darkMode';
   static const _calculatorModeKey = 'calculatorMode';
   static const _lastSongKey = 'lastSongId';
   static const _volumeKey = 'volume';
   static const _rateKey = 'playbackRate';
   static const _degreesKey = 'degrees';
+  static const _playbackPositionsKey = 'playbackPositions';
+  static const _recentSongIdsKey = 'recentSongIds';
+  static const _keepScreenAwakeKey = 'keepScreenAwake';
+  static const _showHintsKey = 'showHints';
+  static const _lyricsFontScaleKey = 'lyricsFontScale';
+  static const _typingSpeedKey = 'typingSpeed';
 
   String? get clearText => _prefs.getString(_clearTextKey);
 
@@ -56,12 +61,6 @@ class SettingsService {
   Future<void> setFavoriteSongIds(Set<String> ids) async {
     final sorted = ids.toList()..sort();
     await _prefs.setStringList(_favoritesKey, sorted);
-  }
-
-  bool get karaokeEnabled => _prefs.getBool(_karaokeKey) ?? true;
-
-  Future<void> setKaraokeEnabled(bool value) async {
-    await _prefs.setBool(_karaokeKey, value);
   }
 
   bool get darkMode => _prefs.getBool(_darkModeKey) ?? false;
@@ -98,6 +97,60 @@ class SettingsService {
 
   Future<void> setDegrees(bool value) async {
     await _prefs.setBool(_degreesKey, value);
+  }
+
+  Map<String, double> get playbackPositions {
+    final raw = _prefs.getString(_playbackPositionsKey);
+    if (raw == null) {
+      return const {};
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return const {};
+      }
+      return decoded.map(
+        (key, value) => MapEntry(key.toString(), (value as num).toDouble()),
+      );
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> setPlaybackPositions(Map<String, double> positions) async {
+    await _prefs.setString(_playbackPositionsKey, jsonEncode(positions));
+  }
+
+  List<String> get recentSongIds =>
+      _prefs.getStringList(_recentSongIdsKey) ?? const [];
+
+  Future<void> setRecentSongIds(List<String> ids) async {
+    await _prefs.setStringList(_recentSongIdsKey, ids);
+  }
+
+  bool get keepScreenAwakeEnabled =>
+      _prefs.getBool(_keepScreenAwakeKey) ?? true;
+
+  Future<void> setKeepScreenAwakeEnabled(bool value) async {
+    await _prefs.setBool(_keepScreenAwakeKey, value);
+  }
+
+  bool get showHints => _prefs.getBool(_showHintsKey) ?? true;
+
+  Future<void> setShowHints(bool value) async {
+    await _prefs.setBool(_showHintsKey, value);
+  }
+
+  double get lyricsFontScale => _prefs.getDouble(_lyricsFontScaleKey) ?? 1.0;
+
+  Future<void> setLyricsFontScale(double value) async {
+    await _prefs.setDouble(_lyricsFontScaleKey, value);
+  }
+
+  double get typingSpeed => _prefs.getDouble(_typingSpeedKey) ?? 1.0;
+
+  Future<void> setTypingSpeed(double value) async {
+    await _prefs.setDouble(_typingSpeedKey, value);
   }
 
   List<ImportedSongMeta> get importedSongs {

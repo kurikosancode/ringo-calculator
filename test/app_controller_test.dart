@@ -1,0 +1,232 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ringo_calculator/app_controller.dart';
+import 'package:ringo_calculator/logic/math_evaluator.dart';
+import 'package:ringo_calculator/models/lyric_line.dart';
+import 'package:ringo_calculator/models/song.dart';
+import 'package:ringo_calculator/services/audio_service.dart';
+import 'package:ringo_calculator/services/settings_service.dart';
+import 'package:ringo_calculator/services/song_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _lines = [
+  LyricLine(
+    lyric: 'La ',
+    startTime: 0,
+    charDelay: 0.1,
+    newLine: true,
+    colorName: 'black',
+  ),
+  LyricLine(
+    lyric: 'la ',
+    startTime: 20,
+    charDelay: 0.1,
+    newLine: false,
+    colorName: 'black',
+  ),
+  LyricLine(
+    lyric: 'la',
+    startTime: 40,
+    charDelay: 0.1,
+    newLine: false,
+    colorName: 'black',
+  ),
+];
+
+Song _song(String id, String title) => Song(
+      id: id,
+      title: title,
+      lyrics: _lines,
+      audioAsset: 'songs/$id.mp3',
+    );
+
+class _FakeAudioService extends AudioService {
+  final List<String> playedAssets = [];
+  int resumeCalls = 0;
+
+  @override
+  Stream<Duration> get positionStream => const Stream<Duration>.empty();
+
+  @override
+  Stream<Duration> get durationStream => const Stream<Duration>.empty();
+
+  @override
+  Stream<bool> get completedStream => const Stream<bool>.empty();
+
+  @override
+  Future<void> playAsset(String assetPath) async {
+    playedAssets.add(assetPath);
+  }
+
+  @override
+  Future<void> playFile(String filePath) async {
+    playedAssets.add(filePath);
+  }
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> resume() async {
+    resumeCalls++;
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> setRate(double rate) async {}
+
+  @override
+  Future<Duration?> getDuration() async => null;
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _FakeSongRepository extends SongRepository {
+  _FakeSongRepository(this._songs);
+
+  final List<Song> _songs;
+
+  @override
+  Future<List<Song>> loadBundledSongs() async => _songs;
+
+  @override
+  Future<List<Song>> loadImportedSongs(List<ImportedSongMeta> metas) async =>
+      const [];
+}
+
+Future<AppController> _makeController(List<Song> songs) async {
+  SharedPreferences.setMockInitialValues({});
+  final settings = await SettingsService.load();
+  final controller = AppController(
+    settings: settings,
+    repository: _FakeSongRepository(songs),
+    audio: _FakeAudioService(),
+    evaluator: MathEvaluator(),
+  );
+  await controller.initialize();
+  return controller;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('calculator preview and backspace', () async {
+    final controller = await _makeController([_song('a', 'Alpha')]);
+    addTearDown(controller.dispose);
+
+    await controller.toggleMode();
+    controller.pressCalculatorKey('1');
+    controller.pressCalculatorKey('+');
+    controller.pressCalculatorKey('2');
+
+    expect(controller.displayText, '1+2');
+    expect(controller.calculatorPreview, '3');
+
+    controller.backspace();
+    expect(controller.displayText, '1+');
+    expect(controller.calculatorPreview, isNull);
+
+    controller.pressCalculatorKey('C');
+    controller.insertFunction('sin');
+    expect(controller.displayText, 'sin(');
+    controller.backspace();
+    expect(controller.displayText, '0');
+  });
+
+  test('saved positions, recent songs and queue order', () async {
+    final alpha = _song('alpha', 'Alpha');
+    final beta = _song('beta', 'Beta');
+    final gamma = _song('gamma', 'Gamma');
+    final controller = await _makeController([beta, alpha, gamma]);
+    addTearDown(controller.dispose);
+
+    expect(controller.currentSong?.id, 'beta');
+    expect(
+      controller.playQueue.map((song) => song.id).toList(),
+      ['alpha', 'beta', 'gamma'],
+    );
+
+    await controller.seekTo(12);
+    expect(controller.savedPositionFor(beta), 12);
+
+    await controller.selectSong(alpha);
+    expect(controller.position, 0);
+    await controller.selectSong(beta);
+    expect(controller.position, 12);
+    expect(
+      controller.recentSongs.map((song) => song.id).toList(),
+      ['beta', 'alpha'],
+    );
+
+    await controller.seekTo(0);
+    await controller.skipPrevious();
+    expect(controller.currentSong?.id, 'alpha');
+
+    await controller.skipNext();
+    expect(controller.currentSong?.id, 'beta');
+
+    await controller.skipNext();
+    expect(controller.currentSong?.id, 'gamma');
+  });
+
+  test('disguised mode acts like a calculator until equals', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsService.load();
+    final audio = _FakeAudioService();
+    final controller = AppController(
+      settings: settings,
+      repository: _FakeSongRepository([_song('beta', 'Beta')]),
+      audio: audio,
+      evaluator: MathEvaluator(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.selectClearText('Secret!');
+
+    // Typing behaves like a normal calculator.
+    for (final key in ['1', '2', '+', '3']) {
+      controller.pressDisguisedKey(key);
+    }
+    expect(controller.displayText, '12+3');
+    expect(controller.isLyricsShown, isFalse);
+
+    controller.pressDisguisedKey('C');
+    expect(controller.displayText, '0');
+
+    controller.pressDisguisedKey('5');
+    controller.pressDisguisedKey('+');
+    controller.pressDisguisedKey('5');
+
+    // '=' starts the song instead of evaluating.
+    controller.pressDisguisedKey('=');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(audio.playedAssets, ['songs/beta.mp3']);
+    expect(controller.isPlaying, isTrue);
+    expect(controller.isLyricsShown, isTrue);
+
+    // '%' stops the song (hidden control while playing).
+    controller.pressDisguisedKey('%');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.isPlaying, isFalse);
+    expect(controller.displayText, '0');
+
+    // Playing again, then 'C' shows the clear message.
+    controller.pressDisguisedKey('=');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.isPlaying, isTrue);
+    controller.pressDisguisedKey('C');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.isPlaying, isFalse);
+    expect(controller.displayText, 'Secret!');
+  });
+}
