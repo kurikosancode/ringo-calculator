@@ -32,7 +32,8 @@ class DisplayArea extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      alignment: Alignment.bottomRight,
+      // Sit above the vertical center instead of hugging the keypad.
+      alignment: const Alignment(1, -0.2),
       child: SingleChildScrollView(
         reverse: true,
         child: Column(

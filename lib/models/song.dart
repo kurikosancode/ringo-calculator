@@ -25,6 +25,17 @@ class Song {
 
   bool get hasAudio => audioAsset != null || audioFilePath != null;
 
+  Song copyWith({List<LyricLine>? lyrics}) {
+    return Song(
+      id: id,
+      title: title,
+      lyrics: lyrics ?? this.lyrics,
+      audioAsset: audioAsset,
+      audioFilePath: audioFilePath,
+      isImported: isImported,
+    );
+  }
+
   /// Rough length of the song when no audio file is available.
   Duration get estimatedDuration {
     if (lyrics.isEmpty) {

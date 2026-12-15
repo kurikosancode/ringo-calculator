@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../services/song_repository.dart';
+import 'lyrics_editor_sheet.dart';
 
 Future<void> showSongPicker(
   BuildContext context,
@@ -162,15 +163,28 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                             '${song.lyrics.length} lyric segments'
                             '${song.hasAudio ? '' : ' · no audio'}'
                             '${song.isImported ? ' · imported' : ''}'
+                            '${controller.hasLyricsOverride(song.id) ? ' · edited' : ''}'
                             '${savedPosition != null && savedPosition >= 2 ? ' · resume ${_formatDuration(savedPosition)}' : ''}',
                           ),
-                          trailing: song.isImported
-                              ? IconButton(
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined),
+                                tooltip: 'Edit lyrics',
+                                onPressed: () =>
+                                    showLyricsEditor(context, controller, song),
+                              ),
+                              if (song.isImported)
+                                IconButton(
                                   icon: const Icon(Icons.delete_outline),
                                   tooltip: 'Delete imported song',
                                   onPressed: () => controller.deleteSong(song),
                                 )
-                              : (isCurrent ? const Icon(Icons.check) : null),
+                              else if (isCurrent)
+                                const Icon(Icons.check),
+                            ],
+                          ),
                           onTap: () async {
                             await controller.selectSong(song);
                             if (context.mounted) {

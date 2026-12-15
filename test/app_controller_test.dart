@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ringo_calculator/app_controller.dart';
@@ -228,5 +229,54 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(controller.isPlaying, isFalse);
     expect(controller.displayText, 'Secret!');
+  });
+
+  test('lyrics overrides apply on load, save, and reset', () async {
+    SharedPreferences.setMockInitialValues({
+      'lyricsOverrides': jsonEncode({
+        'beta': jsonEncode([
+          {
+            'lyric': 'Edited ',
+            'startTime': 3.0,
+            'charDelay': 0.2,
+            'newLine': true,
+            'color': 'red',
+          },
+        ]),
+      }),
+    });
+    final settings = await SettingsService.load();
+    final controller = AppController(
+      settings: settings,
+      repository: _FakeSongRepository([_song('beta', 'Beta')]),
+      audio: _FakeAudioService(),
+      evaluator: MathEvaluator(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    expect(controller.hasLyricsOverride('beta'), isTrue);
+    expect(controller.lyricsFor('beta').single.lyric, 'Edited ');
+    expect(controller.lyricsFor('beta').single.colorName, 'red');
+    expect(controller.originalLyricsFor('beta').first.lyric, 'La ');
+
+    await controller.saveLyricsOverride('beta', const [
+      LyricLine(
+        lyric: 'New ',
+        startTime: 5,
+        charDelay: 0.05,
+        newLine: true,
+        colorName: 'blue',
+      ),
+    ]);
+    final saved = jsonDecode(settings.lyricsOverrides['beta']!) as List;
+    expect((saved.single as Map)['color'], 'blue');
+    expect(controller.lyricsFor('beta').single.startTime, 5);
+
+    await controller.resetLyricsOverride('beta');
+    expect(settings.lyricsOverrides.containsKey('beta'), isFalse);
+    expect(controller.hasLyricsOverride('beta'), isFalse);
+    expect(controller.lyricsFor('beta').first.lyric, 'La ');
+    expect(controller.lyricsFor('beta').first.colorName, 'black');
   });
 }

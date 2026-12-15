@@ -30,6 +30,30 @@ class LyricLine {
       colorName: (json['color'] as String? ?? 'black').toLowerCase(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'lyric': lyric,
+        'startTime': startTime,
+        'charDelay': charDelay,
+        'newLine': newLine,
+        'color': colorName,
+      };
+
+  LyricLine copyWith({
+    String? lyric,
+    double? startTime,
+    double? charDelay,
+    bool? newLine,
+    String? colorName,
+  }) {
+    return LyricLine(
+      lyric: lyric ?? this.lyric,
+      startTime: startTime ?? this.startTime,
+      charDelay: charDelay ?? this.charDelay,
+      newLine: newLine ?? this.newLine,
+      colorName: colorName ?? this.colorName,
+    );
+  }
 }
 
 /// Maps the color names used in the lyrics files to real colors.

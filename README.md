@@ -25,6 +25,10 @@ The app has two modes that share the same calculator-looking keypad:
 - Songs can be **searched, favorited and imported** (a lyrics `.json` plus an
   optional matching `.mp3`). The library also shows recently played songs and
   resume positions (`=` resumes where a song was left).
+- Each song has a built-in **lyrics editor** (pencil icon in the library):
+  tap a line to change its start time, seconds-per-character and color, or
+  shift every timing at once. Edits are saved per song as overrides (bundled
+  files stay untouched) and can be reset to the original.
 - Settings include dark mode, volume, keep-screen-on, first-run control
   hints, lyric text size and typing speed.
 

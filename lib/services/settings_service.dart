@@ -42,6 +42,7 @@ class SettingsService {
   static const _showHintsKey = 'showHints';
   static const _lyricsFontScaleKey = 'lyricsFontScale';
   static const _typingSpeedKey = 'typingSpeed';
+  static const _lyricsOverridesKey = 'lyricsOverrides';
 
   String? get clearText => _prefs.getString(_clearTextKey);
 
@@ -151,6 +152,30 @@ class SettingsService {
 
   Future<void> setTypingSpeed(double value) async {
     await _prefs.setDouble(_typingSpeedKey, value);
+  }
+
+  /// Per-song edited lyrics, stored as songId -> JSON string in the same
+  /// fragment format as the bundled asset files.
+  Map<String, String> get lyricsOverrides {
+    final raw = _prefs.getString(_lyricsOverridesKey);
+    if (raw == null) {
+      return const {};
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return const {};
+      }
+      return decoded.map(
+        (key, value) => MapEntry(key.toString(), value.toString()),
+      );
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> setLyricsOverrides(Map<String, String> overrides) async {
+    await _prefs.setString(_lyricsOverridesKey, jsonEncode(overrides));
   }
 
   List<ImportedSongMeta> get importedSongs {

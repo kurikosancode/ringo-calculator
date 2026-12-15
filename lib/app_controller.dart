@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'logic/lyrics_engine.dart';
 import 'logic/math_evaluator.dart';
+import 'models/lyric_line.dart';
 import 'models/song.dart';
 import 'services/audio_service.dart';
 import 'services/settings_service.dart';
@@ -78,6 +79,8 @@ class AppController extends ChangeNotifier {
   Set<String> _favoriteIds = {};
   Map<String, double> _savedPositions = const {};
   List<String> _recentSongIds = const [];
+  Map<String, String> _lyricsOverrides = const {};
+  Map<String, List<LyricLine>> _originalLyricsById = const {};
   bool _darkMode = false;
   double _volume = 1;
   double _playbackRate = 1;
@@ -97,6 +100,7 @@ class AppController extends ChangeNotifier {
     _favoriteIds = _settings.favoriteSongIds;
     _savedPositions = Map<String, double>.from(_settings.playbackPositions);
     _recentSongIds = List<String>.from(_settings.recentSongIds);
+    _lyricsOverrides = Map<String, String>.from(_settings.lyricsOverrides);
     _keepScreenAwakeEnabled = _settings.keepScreenAwakeEnabled;
     _showHints = _settings.showHints;
     _lyricsFontScale = _settings.lyricsFontScale.clamp(0.8, 1.5).toDouble();
@@ -113,6 +117,29 @@ class AppController extends ChangeNotifier {
       ...await _repository.loadBundledSongs(),
       ...await _repository.loadImportedSongs(_settings.importedSongs),
     ];
+
+    // Remember the untouched lyrics so the editor can reset a song, then
+    // layer any saved user edits on top.
+    _originalLyricsById = {
+      for (final song in _songs) song.id: song.lyrics,
+    };
+    if (_lyricsOverrides.isNotEmpty) {
+      final overridden = <Song>[];
+      for (final song in _songs) {
+        final raw = _lyricsOverrides[song.id];
+        if (raw == null) {
+          overridden.add(song);
+          continue;
+        }
+        try {
+          final parsed = parseLyrics(raw);
+          overridden.add(parsed.isEmpty ? song : song.copyWith(lyrics: parsed));
+        } catch (_) {
+          overridden.add(song);
+        }
+      }
+      _songs = overridden;
+    }
 
     final knownIds = _songs.map((song) => song.id).toSet();
     final cleanPositions = <String, double>{
@@ -327,6 +354,7 @@ class AppController extends ChangeNotifier {
         ImportedSongMeta(id: song.id, title: song.title),
       ]);
       _songs = [..._songs, song];
+      _originalLyricsById = {..._originalLyricsById, song.id: song.lyrics};
       notifyListeners();
       return null;
     } catch (_) {
@@ -352,6 +380,13 @@ class AppController extends ChangeNotifier {
       await _settings.setFavoriteSongIds(_favoriteIds);
     }
     await _clearSavedPosition(song.id);
+    if (_lyricsOverrides.remove(song.id) != null) {
+      _lyricsOverrides = Map<String, String>.from(_lyricsOverrides);
+      await _settings.setLyricsOverrides(_lyricsOverrides);
+    }
+    _originalLyricsById = Map<String, List<LyricLine>>.from(
+      _originalLyricsById,
+    )..remove(song.id);
     if (_recentSongIds.contains(song.id)) {
       _recentSongIds = _recentSongIds.where((id) => id != song.id).toList();
       await _settings.setRecentSongIds(_recentSongIds);
@@ -366,6 +401,56 @@ class AppController extends ChangeNotifier {
       _favoriteIds.add(song.id);
     }
     await _settings.setFavoriteSongIds(_favoriteIds);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------
+  // Lyrics editing (per-song overrides over the bundled/imported lyrics)
+  // ---------------------------------------------------------------------
+
+  List<LyricLine> lyricsFor(String songId) {
+    for (final song in _songs) {
+      if (song.id == songId) {
+        return song.lyrics;
+      }
+    }
+    return const [];
+  }
+
+  List<LyricLine> originalLyricsFor(String songId) =>
+      _originalLyricsById[songId] ?? lyricsFor(songId);
+
+  bool hasLyricsOverride(String songId) => _lyricsOverrides.containsKey(songId);
+
+  Future<void> saveLyricsOverride(
+    String songId,
+    List<LyricLine> lines,
+  ) async {
+    final encoded = jsonEncode(lines.map((line) => line.toJson()).toList());
+    _lyricsOverrides = {..._lyricsOverrides, songId: encoded};
+    await _settings.setLyricsOverrides(_lyricsOverrides);
+    _applyLyricsToSong(songId, lines);
+  }
+
+  Future<void> resetLyricsOverride(String songId) async {
+    if (_lyricsOverrides.remove(songId) != null) {
+      _lyricsOverrides = Map<String, String>.from(_lyricsOverrides);
+      await _settings.setLyricsOverrides(_lyricsOverrides);
+    }
+    _applyLyricsToSong(songId, originalLyricsFor(songId));
+  }
+
+  void _applyLyricsToSong(String songId, List<LyricLine> lines) {
+    _songs = [
+      for (final song in _songs)
+        song.id == songId ? song.copyWith(lyrics: lines) : song,
+    ];
+    if (_currentSong?.id == songId) {
+      _currentSong = _songs.firstWhere((song) => song.id == songId);
+      _karaokeLines = groupKaraokeLines(lines);
+      _duration = 0;
+      _frame = lyricsFrameAt(lines, _position, typingSpeed: _typingSpeed);
+    }
     notifyListeners();
   }
 
