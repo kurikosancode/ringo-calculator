@@ -424,23 +424,28 @@ class AppController extends ChangeNotifier {
     await _setKeepAwake(true);
     notifyListeners();
 
-    if (_audioLoaded) {
-      await _audio.resume();
-    } else if (song.audioAsset != null) {
-      await _audio.playAsset(song.audioAsset!);
-      _audioLoaded = true;
-      if (_position > 0) {
-        await _audio.seek(
-          Duration(milliseconds: (_position * 1000).round()),
-        );
+    try {
+      if (_audioLoaded) {
+        await _audio.resume();
+      } else if (song.audioAsset != null) {
+        await _audio.playAsset(song.audioAsset!);
+        _audioLoaded = true;
+      } else if (song.audioFilePath != null) {
+        await _audio.playFile(song.audioFilePath!);
+        _audioLoaded = true;
       }
-    } else if (song.audioFilePath != null) {
-      await _audio.playFile(song.audioFilePath!);
-      _audioLoaded = true;
-      if (_position > 0) {
-        await _audio.seek(
-          Duration(milliseconds: (_position * 1000).round()),
-        );
+    } catch (error) {
+      // Lyrics run on the ticker, so a failed audio call must not surface
+      // as an unhandled async error or stop the typed lines.
+      _audioLoaded = false;
+      debugPrint('Audio playback failed for ${song.id}: $error');
+      return;
+    }
+    if (_audioLoaded && _position > 0) {
+      try {
+        await _audio.seek(Duration(milliseconds: (_position * 1000).round()));
+      } catch (_) {
+        // Seeking right after play can race preparation; audio is playing.
       }
     }
     // Songs without audio simply run on the ticker clock.

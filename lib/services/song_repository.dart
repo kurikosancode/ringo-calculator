@@ -29,7 +29,7 @@ class SongRepository {
     final songs = <Song>[];
     for (final asset in lyricAssets) {
       final id = p.basenameWithoutExtension(asset);
-      final audioAsset = '$songsDir/$id.mp3';
+      final manifestPath = '$songsDir/$id.mp3';
       try {
         final lyrics = parseLyrics(await rootBundle.loadString(asset));
         if (lyrics.isEmpty) {
@@ -40,7 +40,11 @@ class SongRepository {
             id: id,
             title: formatSongTitle(id),
             lyrics: lyrics,
-            audioAsset: audioAssets.contains(audioAsset) ? audioAsset : null,
+            // AssetSource paths are relative to the assets root: the audio
+            // cache prepends 'assets/' itself, so store 'songs/<id>.mp3',
+            // NOT 'assets/songs/<id>.mp3'.
+            audioAsset:
+                audioAssets.contains(manifestPath) ? 'songs/$id.mp3' : null,
           ),
         );
       } catch (_) {
