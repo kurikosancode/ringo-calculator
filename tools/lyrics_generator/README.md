@@ -70,7 +70,9 @@ update the preview instantly; **Save JSON** writes them back to the file.
   editor or the GUI's fragment editor.
 - Per-character delay is based on how long each word is actually sung
   (Whisper end−start), capped so typing finishes by the next word — not
-  just the gap until the next word.
+  just the gap until the next word. Delays are neighbor-smoothed so the
+  typing speed stays steady; if a song still feels early/late overall,
+  use the GUI editor's **Shift all** (or re-run with adjusted timings).
 - Speech VAD is off by default (`--vad` to enable): the Silero voice
   activity detector is trained on speech and rejects sung vocals, which
   silently produces zero words for songs (verified on this repo's clips).

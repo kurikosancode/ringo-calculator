@@ -31,6 +31,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from generate_timings import (  # noqa: E402
     _format_title,
     _load_model,
+    _smooth_delays,
     _transcribe_words,
     _words_to_fragments,
     align_reference,
@@ -94,8 +95,8 @@ class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Ringo Lyrics Generator")
-        self.geometry("980x680")
-        self.minsize(760, 560)
+        self.geometry("1024x760")
+        self.minsize(820, 700)
         self.files = []
         self._queue = queue.Queue()
         self._running = False
@@ -139,6 +140,16 @@ class GeneratorApp(tk.Tk):
 
         header = ttk.Frame(root)
         header.pack(fill="x", pady=(0, 8))
+        try:
+            logo_path = PROJECT_ROOT / "assets" / "images" / "logo.png"
+            self._logo_image = tk.PhotoImage(file=str(logo_path))
+            factor = max(1, self._logo_image.width() // 52)
+            if factor > 1:
+                self._logo_image = self._logo_image.subsample(factor, factor)
+            ttk.Label(header, image=self._logo_image).pack(side="left", padx=(0, 8))
+            self.iconphoto(True, self._logo_image)
+        except Exception:
+            self._logo_image = None
         ttk.Label(header, text="Ringo Lyrics Generator", style="Title.TLabel").pack(side="left")
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(header, textvariable=self.status_var, style="Hint.TLabel").pack(side="right")
@@ -291,7 +302,7 @@ class GeneratorApp(tk.Tk):
         self.editor_tree = ttk.Treeview(
             tree_frame,
             columns=("num", "lyric", "start", "delay", "newline", "color"),
-            show="headings", selectmode="browse",
+            show="headings", selectmode="browse", height=12,
         )
         headings = {
             "num": ("#", 34),
@@ -346,9 +357,22 @@ class GeneratorApp(tk.Tk):
         ttk.Button(edit_buttons, text="Sort by time", command=self._sort_fragments).pack(side="left", padx=3)
         ttk.Button(edit_buttons, text="Save JSON", command=self._save_editor_json).pack(side="right", padx=3)
 
+        shift_row = ttk.Frame(editor)
+        shift_row.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Label(shift_row, text="Shift all by (seconds):").pack(side="left", padx=(0, 4))
+        self.shift_var = tk.StringVar(value="0.0")
+        ttk.Entry(shift_row, textvariable=self.shift_var, width=9).pack(side="left", padx=2)
+        ttk.Button(shift_row, text="Shift all", command=self._shift_all_fragments).pack(side="left", padx=6)
+        ttk.Button(shift_row, text="Smooth delays", command=self._smooth_editor_delays).pack(side="left", padx=2)
+        ttk.Label(
+            shift_row,
+            text="Use Shift if everything feels early/late; Smooth if typing speed jumps around.",
+            style="Hint.TLabel",
+        ).pack(side="left", padx=8)
+
         log_frame = section(right, "Log")
         log_frame.pack(fill="x", pady=(5, 0))
-        self.log_text = tk.Text(log_frame, height=6, wrap="word", state="disabled")
+        self.log_text = tk.Text(log_frame, height=9, wrap="word", state="disabled")
         self.log_text.pack(fill="x", padx=8, pady=6)
 
         self._log("Ready. Add MP3 files, optionally paste/fetch lyric text, then Generate.")
@@ -798,6 +822,32 @@ class GeneratorApp(tk.Tk):
         self._refresh_preview_from_edit()
         self._log("Fragments sorted by start time.")
 
+    def _shift_all_fragments(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to shift.")
+            return
+        delta = self._parse_field_float(self.shift_var.get(), "shift amount")
+        if delta is None:
+            return
+        for frag in self._edit_fragments:
+            frag["startTime"] = round(
+                max(0.0, float(frag.get("startTime", 0)) + delta), 3
+            )
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._log(f"Shifted all fragments by {delta:+.2f}s (Save JSON to keep).")
+
+    def _smooth_editor_delays(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to smooth.")
+            return
+        delays = [float(f.get("charDelay", 0.07)) for f in self._edit_fragments]
+        for frag, delay in zip(self._edit_fragments, _smooth_delays(delays)):
+            frag["charDelay"] = round(delay, 4)
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._log("Char delays smoothed across neighboring fragments.")
+
     def _refresh_preview_from_edit(self):
         self._preview_fragments = self._edit_fragments
         self._preview_duration = _preview_duration(self._edit_fragments)
@@ -880,7 +930,7 @@ class GeneratorApp(tk.Tk):
             log(f"Loading model '{opts['model']}' on {opts['device']} ({compute})...")
             model = _load_model(opts["model"], opts["device"], compute)
             timing_args = types.SimpleNamespace(
-                min_newline_gap=0.8, char_delay_min=0.03, char_delay_max=0.15
+                min_newline_gap=0.8, char_delay_min=0.04, char_delay_max=0.12
             )
             output_dir = Path(opts["output_dir"])
             output_dir.mkdir(parents=True, exist_ok=True)

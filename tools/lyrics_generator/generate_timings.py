@@ -39,6 +39,23 @@ def _clamp(value, lo, hi):
     return max(lo, min(hi, value))
 
 
+def _smooth_delays(delays):
+    """Neighbor-average per-character delays so typing speed stays steady
+    instead of jumping word to word (Whisper durations jitter on singing).
+    Values stay within the input range (convex combinations)."""
+    if len(delays) < 3:
+        return list(delays)
+    smoothed = []
+    for i, delay in enumerate(delays):
+        if i == 0:
+            smoothed.append((2 * delay + delays[1]) / 3)
+        elif i == len(delays) - 1:
+            smoothed.append((delays[i - 1] + 2 * delay) / 3)
+        else:
+            smoothed.append(0.25 * delays[i - 1] + 0.5 * delay + 0.25 * delays[i + 1])
+    return smoothed
+
+
 def _normalize_word(word):
     return re.sub(r"[^\w']", "", word.lower())
 
@@ -141,14 +158,15 @@ def align_reference(words, reference_text, args):
         else:
             times.append(i * avg_spacing)
 
-    fragments = []
+    raw_delays = []
+    same_line_nexts = []
     for idx, (line_index, word_index, word) in enumerate(flat):
         if idx + 1 < len(flat):
             gap = times[idx + 1] - times[idx]
-            same_line_next = flat[idx + 1][0] == line_index
+            same_line_nexts.append(flat[idx + 1][0] == line_index)
         else:
             gap = 0
-            same_line_next = False
+            same_line_nexts.append(False)
         # Duration-aware like _words_to_fragments: matched words know how
         # long they are sung; cap the span at the next word's start.
         span = gap
@@ -161,16 +179,24 @@ def align_reference(words, reference_text, args):
                 span = duration
         if span <= 0:
             span = avg_spacing
-        delay = _clamp(
-            span / max(len(word), 1),
-            args.char_delay_min,
-            args.char_delay_max,
+        raw_delays.append(
+            _clamp(
+                span / max(len(word), 1),
+                args.char_delay_min,
+                args.char_delay_max,
+            )
         )
+
+    delays = _smooth_delays(raw_delays)
+    fragments = []
+    for idx, (line_index, word_index, word) in enumerate(flat):
         fragments.append(
             {
-                "lyric": word + (" " if same_line_next else ""),
+                "lyric": word + (" " if same_line_nexts[idx] else ""),
                 "startTime": round(max(times[idx], 0.0), 3),
-                "charDelay": round(delay, 4),
+                "charDelay": round(
+                    _clamp(delays[idx], args.char_delay_min, args.char_delay_max), 4
+                ),
                 "newLine": word_index == 0,
                 "color": "black",
             }
@@ -259,7 +285,8 @@ def _words_to_fragments(words, args):
         gap = word["start"] - words[i - 1]["end"]
         new_lines.append(word["segment_start"] or gap >= args.min_newline_gap)
 
-    fragments = []
+    raw_delays = []
+    same_line_nexts = []
     for i, word in enumerate(words):
         # Char delay is based on how long the word is actually sung
         # (end - start), capped so typing finishes by the next word.
@@ -272,22 +299,30 @@ def _words_to_fragments(words, args):
                 available = gap
             else:
                 available = max(duration, 0.01)
-            same_line_next = not new_lines[i + 1]
+            same_line_nexts.append(not new_lines[i + 1])
         else:
             available = max(duration, 0.01)
-            same_line_next = False
+            same_line_nexts.append(False)
 
-        delay = _clamp(
-            available / max(len(word["text"]), 1),
-            args.char_delay_min,
-            args.char_delay_max,
+        raw_delays.append(
+            _clamp(
+                available / max(len(word["text"]), 1),
+                args.char_delay_min,
+                args.char_delay_max,
+            )
         )
-        lyric = word["text"] + (" " if same_line_next else "")
+
+    delays = _smooth_delays(raw_delays)
+    fragments = []
+    for i, word in enumerate(words):
+        lyric = word["text"] + (" " if same_line_nexts[i] else "")
         fragments.append(
             {
                 "lyric": lyric,
                 "startTime": round(word["start"], 3),
-                "charDelay": round(delay, 4),
+                "charDelay": round(
+                    _clamp(delays[i], args.char_delay_min, args.char_delay_max), 4
+                ),
                 "newLine": new_lines[i],
                 "color": "black",
             }

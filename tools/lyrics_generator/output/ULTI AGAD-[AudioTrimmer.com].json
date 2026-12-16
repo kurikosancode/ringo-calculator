@@ -37,7 +37,7 @@
   {
     "lyric": "ko ",
     "startTime": 2.32,
-    "charDelay": 0.15,
+    "charDelay": 0.09,
     "newLine": false,
     "color": "black"
   },
@@ -51,7 +51,7 @@
   {
     "lyric": "agad",
     "startTime": 2.96,
-    "charDelay": 0.15,
+    "charDelay": 0.115,
     "newLine": false,
     "color": "black"
   },
@@ -79,7 +79,7 @@
   {
     "lyric": "flow ",
     "startTime": 4.76,
-    "charDelay": 0.15,
+    "charDelay": 0.07,
     "newLine": false,
     "color": "black"
   },
@@ -93,7 +93,7 @@
   {
     "lyric": "ko ",
     "startTime": 5.96,
-    "charDelay": 0.14,
+    "charDelay": 0.07,
     "newLine": false,
     "color": "black"
   },
@@ -121,7 +121,7 @@
   {
     "lyric": "ako ",
     "startTime": 7.28,
-    "charDelay": 0.15,
+    "charDelay": 0.0667,
     "newLine": false,
     "color": "black"
   },
