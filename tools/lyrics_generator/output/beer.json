@@ -1,0 +1,254 @@
+[
+  {
+    "lyric": "Iulos ",
+    "startTime": 0.0,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 1.66,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ang ",
+    "startTime": 2.22,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "pin ",
+    "startTime": 3.04,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "sa ",
+    "startTime": 3.66,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "aking ",
+    "startTime": 4.52,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 5.92,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 6.52,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "mula",
+    "startTime": 7.28,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "Mamaluno ",
+    "startTime": 12.36,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 13.76,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ang ",
+    "startTime": 14.86,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "puso ",
+    "startTime": 15.84,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ko ",
+    "startTime": 16.84,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 17.68,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "hirapan",
+    "startTime": 18.54,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "Pawan ",
+    "startTime": 22.48,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "patang ",
+    "startTime": 23.88,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ano ",
+    "startTime": 25.1,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "sarap",
+    "startTime": 25.98,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "Ano ",
+    "startTime": 27.64,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "ba ",
+    "startTime": 28.5,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "talagang ",
+    "startTime": 28.9,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "maskus ",
+    "startTime": 30.18,
+    "charDelay": 0.12,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ko ",
+    "startTime": 30.9,
+    "charDelay": 0.12,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "po ",
+    "startTime": 31.14,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ang ",
+    "startTime": 32.04,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "gila ",
+    "startTime": 34.02,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "to ",
+    "startTime": 34.74,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "o ",
+    "startTime": 35.14,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ang ",
+    "startTime": 35.6,
+    "charDelay": 0.0733,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "pagini",
+    "startTime": 35.82,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "Iulos ",
+    "startTime": 51.32,
+    "charDelay": 0.04,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "na ",
+    "startTime": 51.52,
+    "charDelay": 0.05,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "ang ",
+    "startTime": 51.62,
+    "charDelay": 0.03,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "mula",
+    "startTime": 51.62,
+    "charDelay": 0.03,
+    "newLine": false,
+    "color": "black"
+  }
+]

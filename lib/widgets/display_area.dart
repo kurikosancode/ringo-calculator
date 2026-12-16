@@ -23,7 +23,7 @@ class DisplayArea extends StatelessWidget {
         : text.length > 32
             ? 26.0
             : 32.0;
-    final fontSize = controller.mode == AppMode.lyrics
+    final fontSize = controller.mode == AppMode.disguised
         ? baseFontSize * controller.lyricsFontScale
         : baseFontSize;
     final preview = controller.calculatorPreview;

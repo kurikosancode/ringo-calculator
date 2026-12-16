@@ -34,12 +34,10 @@ class SettingsService {
   static const _calculatorModeKey = 'calculatorMode';
   static const _lastSongKey = 'lastSongId';
   static const _volumeKey = 'volume';
-  static const _rateKey = 'playbackRate';
   static const _degreesKey = 'degrees';
   static const _playbackPositionsKey = 'playbackPositions';
   static const _recentSongIdsKey = 'recentSongIds';
   static const _keepScreenAwakeKey = 'keepScreenAwake';
-  static const _showHintsKey = 'showHints';
   static const _lyricsFontScaleKey = 'lyricsFontScale';
   static const _typingSpeedKey = 'typingSpeed';
   static const _lyricsOverridesKey = 'lyricsOverrides';
@@ -88,12 +86,6 @@ class SettingsService {
     await _prefs.setDouble(_volumeKey, value);
   }
 
-  double get playbackRate => _prefs.getDouble(_rateKey) ?? 1.0;
-
-  Future<void> setPlaybackRate(double value) async {
-    await _prefs.setDouble(_rateKey, value);
-  }
-
   bool get degrees => _prefs.getBool(_degreesKey) ?? true;
 
   Future<void> setDegrees(bool value) async {
@@ -134,12 +126,6 @@ class SettingsService {
 
   Future<void> setKeepScreenAwakeEnabled(bool value) async {
     await _prefs.setBool(_keepScreenAwakeKey, value);
-  }
-
-  bool get showHints => _prefs.getBool(_showHintsKey) ?? true;
-
-  Future<void> setShowHints(bool value) async {
-    await _prefs.setBool(_showHintsKey, value);
   }
 
   double get lyricsFontScale => _prefs.getDouble(_lyricsFontScaleKey) ?? 1.0;

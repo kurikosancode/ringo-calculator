@@ -12,13 +12,14 @@ class AudioService {
   Stream<bool> get completedStream => _player.onPlayerStateChanged
       .map((state) => state == PlayerState.completed);
 
+  // Note: no stop() before play() — play() replaces the source itself, and
+  // an explicit stop right before it can race the player preparation on
+  // Android (stale position events / delayed start).
   Future<void> playAsset(String assetPath) async {
-    await _player.stop();
     await _player.play(AssetSource(assetPath));
   }
 
   Future<void> playFile(String filePath) async {
-    await _player.stop();
     await _player.play(DeviceFileSource(filePath));
   }
 
@@ -32,8 +33,6 @@ class AudioService {
 
   Future<void> setVolume(double volume) =>
       _player.setVolume(volume.clamp(0.0, 1.0).toDouble());
-
-  Future<void> setRate(double rate) => _player.setPlaybackRate(rate);
 
   Future<Duration?> getDuration() => _player.getDuration();
 

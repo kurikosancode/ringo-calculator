@@ -83,9 +83,6 @@ class _FakeAudioService extends AudioService {
   Future<void> setVolume(double volume) async {}
 
   @override
-  Future<void> setRate(double rate) async {}
-
-  @override
   Future<Duration?> getDuration() async => null;
 
   @override
@@ -144,20 +141,26 @@ void main() {
     expect(controller.displayText, '0');
   });
 
-  test('saved positions, recent songs and queue order', () async {
+  test('saved positions restore on select and recents are tracked', () async {
+    SharedPreferences.setMockInitialValues({
+      'playbackPositions': jsonEncode({'beta': 12.0}),
+    });
+    final settings = await SettingsService.load();
     final alpha = _song('alpha', 'Alpha');
     final beta = _song('beta', 'Beta');
     final gamma = _song('gamma', 'Gamma');
-    final controller = await _makeController([beta, alpha, gamma]);
-    addTearDown(controller.dispose);
-
-    expect(controller.currentSong?.id, 'beta');
-    expect(
-      controller.playQueue.map((song) => song.id).toList(),
-      ['alpha', 'beta', 'gamma'],
+    final controller = AppController(
+      settings: settings,
+      repository: _FakeSongRepository([beta, alpha, gamma]),
+      audio: _FakeAudioService(),
+      evaluator: MathEvaluator(),
     );
+    addTearDown(controller.dispose);
+    await controller.initialize();
 
-    await controller.seekTo(12);
+    // First song in repository order is selected, with its saved position.
+    expect(controller.currentSong?.id, 'beta');
+    expect(controller.position, 12);
     expect(controller.savedPositionFor(beta), 12);
 
     await controller.selectSong(alpha);
@@ -168,16 +171,6 @@ void main() {
       controller.recentSongs.map((song) => song.id).toList(),
       ['beta', 'alpha'],
     );
-
-    await controller.seekTo(0);
-    await controller.skipPrevious();
-    expect(controller.currentSong?.id, 'alpha');
-
-    await controller.skipNext();
-    expect(controller.currentSong?.id, 'beta');
-
-    await controller.skipNext();
-    expect(controller.currentSong?.id, 'gamma');
   });
 
   test('disguised mode acts like a calculator until equals', () async {

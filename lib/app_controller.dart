@@ -15,7 +15,9 @@ import 'services/audio_service.dart';
 import 'services/settings_service.dart';
 import 'services/song_repository.dart';
 
-enum AppMode { lyrics, calculator }
+/// disguised = looks and acts like a normal calculator, but '=' plays a song.
+/// calculator = the real, unlocked calculator.
+enum AppMode { disguised, calculator }
 
 /// Single source of truth for the app: modes, calculator input, playback and
 /// the lyrics frame shown on the display.
@@ -45,13 +47,13 @@ class AppController extends ChangeNotifier {
 
   List<Song> _songs = const [];
   Song? _currentSong;
-  List<KaraokeLine> _karaokeLines = const [];
 
-  AppMode _mode = AppMode.lyrics;
+  AppMode _mode = AppMode.disguised;
 
   // Playback.
   bool _isPlaying = false;
   bool _audioLoaded = false;
+  bool _startingPlayback = false;
   bool _finishHandled = false;
   double _position = 0;
   double _duration = 0;
@@ -83,9 +85,7 @@ class AppController extends ChangeNotifier {
   Map<String, List<LyricLine>> _originalLyricsById = const {};
   bool _darkMode = false;
   double _volume = 1;
-  double _playbackRate = 1;
   bool _keepScreenAwakeEnabled = true;
-  bool _showHints = true;
   double _lyricsFontScale = 1;
   double _typingSpeed = 1;
 
@@ -102,15 +102,13 @@ class AppController extends ChangeNotifier {
     _recentSongIds = List<String>.from(_settings.recentSongIds);
     _lyricsOverrides = Map<String, String>.from(_settings.lyricsOverrides);
     _keepScreenAwakeEnabled = _settings.keepScreenAwakeEnabled;
-    _showHints = _settings.showHints;
     _lyricsFontScale = _settings.lyricsFontScale.clamp(0.8, 1.5).toDouble();
     _typingSpeed = _settings.typingSpeed.clamp(0.5, 2.0).toDouble();
     _darkMode = _settings.darkMode;
     _volume = _settings.volume;
-    _playbackRate = _settings.playbackRate;
     _degrees = _settings.degrees;
     _evaluator.degrees = _degrees;
-    _mode = _settings.calculatorMode ? AppMode.calculator : AppMode.lyrics;
+    _mode = _settings.calculatorMode ? AppMode.calculator : AppMode.disguised;
     darkModeNotifier.value = _darkMode;
 
     _songs = [
@@ -186,7 +184,6 @@ class AppController extends ChangeNotifier {
       }),
     ]);
     await _audio.setVolume(_volume);
-    await _audio.setRate(_playbackRate);
     notifyListeners();
   }
 
@@ -222,15 +219,6 @@ class AppController extends ChangeNotifier {
 
   List<Song> get songs => List.unmodifiable(_songs);
   Song? get currentSong => _currentSong;
-
-  /// Deterministic order used by next/previous and auto-advance.
-  List<Song> get playQueue {
-    final queue = List<Song>.from(_songs)
-      ..sort(
-        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-      );
-    return List.unmodifiable(queue);
-  }
 
   List<Song> get recentSongs {
     final byId = {for (final song in _songs) song.id: song};
@@ -294,7 +282,6 @@ class AppController extends ChangeNotifier {
     bool recordRecent = false,
   }) {
     _currentSong = song;
-    _karaokeLines = song == null ? const [] : groupKaraokeLines(song.lyrics);
     _duration = 0;
     _audioLoaded = false;
     _finishHandled = false;
@@ -369,7 +356,6 @@ class AppController extends ChangeNotifier {
     if (_currentSong?.id == song.id) {
       await stop();
       _currentSong = null;
-      _karaokeLines = const [];
     }
     await _repository.deleteImportedSong(song.id);
     _songs = _songs.where((s) => s.id != song.id).toList();
@@ -447,7 +433,6 @@ class AppController extends ChangeNotifier {
     ];
     if (_currentSong?.id == songId) {
       _currentSong = _songs.firstWhere((song) => song.id == songId);
-      _karaokeLines = groupKaraokeLines(lines);
       _duration = 0;
       _frame = lyricsFrameAt(lines, _position, typingSpeed: _typingSpeed);
     }
@@ -460,7 +445,6 @@ class AppController extends ChangeNotifier {
 
   bool get isPlaying => _isPlaying;
   double get position => _position;
-  double get playbackRate => _playbackRate;
   double get volume => _volume;
 
   double get duration {
@@ -475,7 +459,7 @@ class AppController extends ChangeNotifier {
       return _position;
     }
     final elapsed = DateTime.now().difference(_anchorTime).inMicroseconds / 1e6;
-    final value = _anchorPosition + elapsed * _playbackRate;
+    final value = _anchorPosition + elapsed;
     final total = duration;
     return total > 0 ? math.min(value, total) : value;
   }
@@ -500,14 +484,9 @@ class AppController extends ChangeNotifier {
     _finishHandled = false;
     _lyricsShown = true;
     _showingClearText = false;
-    _anchorTime = DateTime.now();
-    _lastPositionSave = _anchorTime;
     _isPlaying = true;
-    if (!_ticker.isActive) {
-      _ticker.start();
-    }
+    _startingPlayback = true;
     await _setKeepAwake(true);
-    notifyListeners();
 
     try {
       if (_audioLoaded) {
@@ -519,20 +498,36 @@ class AppController extends ChangeNotifier {
         await _audio.playFile(song.audioFilePath!);
         _audioLoaded = true;
       }
+      if (_audioLoaded && _position > 0) {
+        try {
+          await _audio.seek(
+            Duration(milliseconds: (_position * 1000).round()),
+          );
+        } catch (_) {
+          // Seeking right after play can race preparation; audio is playing.
+        }
+      }
     } catch (error) {
       // Lyrics run on the ticker, so a failed audio call must not surface
       // as an unhandled async error or stop the typed lines.
       _audioLoaded = false;
       debugPrint('Audio playback failed for ${song.id}: $error');
-      return;
     }
-    if (_audioLoaded && _position > 0) {
-      try {
-        await _audio.seek(Duration(milliseconds: (_position * 1000).round()));
-      } catch (_) {
-        // Seeking right after play can race preparation; audio is playing.
-      }
+
+    // Anchor the lyric clock only now that audio playback has actually
+    // started. Starting the ticker before the player is ready made lyrics
+    // run ahead of the song; ignoring position events during startup (via
+    // _startingPlayback) prevents stale zeroes from snapping lyrics back
+    // to the beginning.
+    _startingPlayback = false;
+    _anchorPosition = _position;
+    _anchorTime = DateTime.now();
+    _lastPositionSave = _anchorTime;
+    _updateFrame();
+    if (!_ticker.isActive) {
+      _ticker.start();
     }
+    notifyListeners();
     // Songs without audio simply run on the ticker clock.
   }
 
@@ -551,40 +546,12 @@ class AppController extends ChangeNotifier {
     await _startPlayback();
   }
 
-  Future<void> pause() async {
-    if (!_isPlaying) {
-      return;
-    }
-    _position = _interpolatedPosition;
-    _anchorPosition = _position;
-    _isPlaying = false;
-    _ticker.stop();
-    await _setKeepAwake(false);
-    await _saveCurrentPosition();
-    await _audio.pause();
-    notifyListeners();
-  }
-
   Future<void> resume() async {
     if (_isPlaying || _currentSong == null) {
       return;
     }
     await _startPlayback();
     notifyListeners();
-  }
-
-  Future<void> togglePlayPause() async {
-    if (_isPlaying) {
-      return pause();
-    }
-    final total = duration;
-    if (total > 0 && _position >= total - 0.2) {
-      return play();
-    }
-    if (_position > 0) {
-      return resume();
-    }
-    return play();
   }
 
   Future<void> stop() async {
@@ -605,27 +572,6 @@ class AppController extends ChangeNotifier {
       await _clearSavedPosition(song.id);
     }
     await _audio.stop();
-    notifyListeners();
-  }
-
-  Future<void> seekTo(double seconds) async {
-    final song = _currentSong;
-    if (song == null) {
-      return;
-    }
-    final total = duration;
-    final target = seconds.clamp(0.0, total > 0 ? total : 0.01).toDouble();
-    _position = target;
-    _anchorPosition = target;
-    _anchorTime = DateTime.now();
-    _lastPositionSave = _anchorTime;
-    _frame = lyricsFrameAt(
-      song.lyrics,
-      target,
-      typingSpeed: _typingSpeed,
-    );
-    await _savePositionFor(song.id, target);
-    await _audio.seek(Duration(milliseconds: (target * 1000).round()));
     notifyListeners();
   }
 
@@ -667,60 +613,28 @@ class AppController extends ChangeNotifier {
   }
 
   void _onAudioPosition(Duration position) {
-    if (!_isPlaying) {
+    if (!_isPlaying || _startingPlayback) {
       return;
     }
-    _anchorPosition = position.inMilliseconds / 1000;
-    _anchorTime = DateTime.now();
-    _position = _anchorPosition;
-    if (_updateFrame()) {
-      notifyListeners();
+    final seconds = position.inMilliseconds / 1000;
+    final expected = _interpolatedPosition;
+    // Ignore stale/backwards events (e.g. a late 0 from stop()); only
+    // re-anchor when the player has drifted noticeably from the clock.
+    if (seconds < expected - 0.5) {
+      return;
+    }
+    if ((seconds - expected).abs() > 0.75) {
+      _anchorPosition = seconds;
+      _anchorTime = DateTime.now();
+      _position = seconds;
+      if (_updateFrame()) {
+        notifyListeners();
+      }
     }
   }
 
   void _onAudioDuration(Duration duration) {
     _duration = duration.inMilliseconds / 1000;
-    notifyListeners();
-  }
-
-  Song? _adjacentSong(int offset, {bool wrap = true}) {
-    final current = _currentSong;
-    if (current == null || playQueue.isEmpty) {
-      return null;
-    }
-    final index = playQueue.indexWhere((song) => song.id == current.id);
-    if (index < 0) {
-      return playQueue.first;
-    }
-    final target = index + offset;
-    if (wrap) {
-      return playQueue[target % playQueue.length];
-    }
-    return target >= 0 && target < playQueue.length ? playQueue[target] : null;
-  }
-
-  Future<void> skipNext() => _skipBy(1);
-
-  Future<void> skipPrevious() async {
-    if (_position > 3) {
-      await seekTo(0);
-      return;
-    }
-    await _skipBy(-1);
-  }
-
-  Future<void> _skipBy(int offset) async {
-    final target = _adjacentSong(offset);
-    if (target == null || target.id == _currentSong?.id) {
-      return;
-    }
-    final wasPlaying = _isPlaying;
-    await _saveCurrentPosition();
-    await _haltPlayback();
-    _selectSongInternal(target, recordRecent: true);
-    if (wasPlaying) {
-      await _startPlayback();
-    }
     notifyListeners();
   }
 
@@ -750,23 +664,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setPlaybackRate(double value) async {
-    _playbackRate = value;
-    _anchorPosition = _interpolatedPosition;
-    _anchorTime = DateTime.now();
-    await _audio.setRate(value);
-    await _settings.setPlaybackRate(value);
-    notifyListeners();
-  }
-
-  // ---------------------------------------------------------------------
-  // Karaoke
-  // ---------------------------------------------------------------------
-
   bool get isLyricsShown => _lyricsShown;
-
-  List<KaraokeLine> get karaokeLines => _karaokeLines;
-  int get karaokeIndex => karaokeIndexAt(_karaokeLines, _position);
 
   // ---------------------------------------------------------------------
   // Display + keypad
@@ -816,7 +714,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleMode() async {
-    _mode = _mode == AppMode.lyrics ? AppMode.calculator : AppMode.lyrics;
+    _mode = _mode == AppMode.disguised ? AppMode.calculator : AppMode.disguised;
     _resultShown = false;
     await _settings.setCalculatorMode(_mode == AppMode.calculator);
     if (_mode == AppMode.calculator && _isPlaying) {
@@ -900,7 +798,7 @@ class AppController extends ChangeNotifier {
     if (_isPlaying) {
       return;
     }
-    if (_mode == AppMode.lyrics) {
+    if (_mode == AppMode.disguised) {
       if (_showingClearText) {
         return;
       }
@@ -1085,16 +983,6 @@ class AppController extends ChangeNotifier {
     await _setKeepAwake(value && _isPlaying);
     notifyListeners();
   }
-
-  bool get showHints => _showHints;
-
-  Future<void> setShowHints(bool value) async {
-    _showHints = value;
-    await _settings.setShowHints(value);
-    notifyListeners();
-  }
-
-  Future<void> dismissHints() => setShowHints(false);
 
   double get lyricsFontScale => _lyricsFontScale;
 

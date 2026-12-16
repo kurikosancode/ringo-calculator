@@ -1,0 +1,205 @@
+[
+  {
+    "lyric": "This ",
+    "startTime": 0.0,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "Christmas, ",
+    "startTime": 0.62,
+    "charDelay": 0.106,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "I ",
+    "startTime": 1.68,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "gave ",
+    "startTime": 2.14,
+    "charDelay": 0.085,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "you ",
+    "startTime": 2.48,
+    "charDelay": 0.1,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "my ",
+    "startTime": 2.78,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "heart ",
+    "startTime": 3.08,
+    "charDelay": 0.092,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "But ",
+    "startTime": 3.54,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "the ",
+    "startTime": 4.14,
+    "charDelay": 0.1067,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "very ",
+    "startTime": 4.46,
+    "charDelay": 0.125,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "next ",
+    "startTime": 4.96,
+    "charDelay": 0.12,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "day, ",
+    "startTime": 5.44,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "you ",
+    "startTime": 6.48,
+    "charDelay": 0.0733,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "gave ",
+    "startTime": 6.7,
+    "charDelay": 0.095,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "it ",
+    "startTime": 7.08,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "away",
+    "startTime": 7.4,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "This ",
+    "startTime": 9.24,
+    "charDelay": 0.15,
+    "newLine": true,
+    "color": "black"
+  },
+  {
+    "lyric": "year, ",
+    "startTime": 9.96,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "to ",
+    "startTime": 10.98,
+    "charDelay": 0.11,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "set ",
+    "startTime": 11.2,
+    "charDelay": 0.08,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "me ",
+    "startTime": 11.44,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "from ",
+    "startTime": 11.74,
+    "charDelay": 0.07,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "tears ",
+    "startTime": 12.02,
+    "charDelay": 0.136,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "I'll ",
+    "startTime": 12.7,
+    "charDelay": 0.15,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "give ",
+    "startTime": 13.56,
+    "charDelay": 0.06,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "it ",
+    "startTime": 13.8,
+    "charDelay": 0.13,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "to ",
+    "startTime": 14.06,
+    "charDelay": 0.13,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "someone ",
+    "startTime": 14.32,
+    "charDelay": 0.0971,
+    "newLine": false,
+    "color": "black"
+  },
+  {
+    "lyric": "special",
+    "startTime": 15.0,
+    "charDelay": 0.1429,
+    "newLine": false,
+    "color": "black"
+  }
+]

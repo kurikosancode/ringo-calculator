@@ -18,10 +18,10 @@ The app has two modes that share the same calculator-looking keypad:
   library, hold `.` to unlock the real calculator. While a song plays, `%`
   stops it and `C` shows your custom clear message.
 - **Real calculator**: hold `.` to switch. `=` evaluates normally, with a
-  live result preview and long-press `C` to delete one character. The
-  scientific row (`sin cos tan √ ln log π e ^`, DEG/RAD, history) only
-  appears in **landscape** — portrait stays a plain basic calculator.
-  Switching to this mode silences any playing song.
+  live result preview and long-press `C` to delete one character. In
+  **landscape** (either mode) a scientific row (`sin cos tan √ ln log π e ^`,
+  DEG/RAD, history) appears beside the display; portrait stays a plain basic
+  calculator. Switching to this mode silences any playing song.
 - Songs can be **searched, favorited and imported** (a lyrics `.json` plus an
   optional matching `.mp3`). The library also shows recently played songs and
   resume positions (`=` resumes where a song was left).
@@ -29,8 +29,12 @@ The app has two modes that share the same calculator-looking keypad:
   tap a line to change its start time, seconds-per-character and color, or
   shift every timing at once. Edits are saved per song as overrides (bundled
   files stay untouched) and can be reset to the original.
-- Settings include dark mode, volume, keep-screen-on, first-run control
-  hints, lyric text size and typing speed.
+- Settings include dark mode, volume, keep-screen-on, lyric text size and
+  typing speed.
+- **Automatic lyric timings**: `tools/lyrics_generator` transcribes an MP3
+  into timing JSON with faster-whisper (speech VAD deliberately off — it
+  rejects sung vocals). See that folder's README; generated drafts land in
+  `tools/lyrics_generator/output/` for review before use.
 
 ## Project layout
 
@@ -53,6 +57,8 @@ assets/
   options/                 # default clear messages
   images/                  # logo + generated app icon source
 test/                      # unit tests for the controller, lyrics engine, math evaluator
+tools/
+  lyrics_generator/        # MP3 -> lyric timing JSON generator (Python) + prototype drafts
 ```
 
 Lyrics timing is computed purely from the audio playback position, so the

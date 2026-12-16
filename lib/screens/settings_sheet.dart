@@ -88,13 +88,6 @@ class _SettingsSheet extends StatelessWidget {
                 value: controller.keepScreenAwakeEnabled,
                 onChanged: controller.setKeepScreenAwakeEnabled,
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.tips_and_updates_outlined),
-                title: const Text('Show control hints'),
-                value: controller.showHints,
-                onChanged: controller.setShowHints,
-              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.format_size),
