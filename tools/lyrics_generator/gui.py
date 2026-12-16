@@ -348,15 +348,20 @@ class GeneratorApp(tk.Tk):
         fields.pack(fill="x", padx=8, pady=2)
         ttk.Label(fields, text="Lyric:").grid(row=0, column=0, sticky="e", padx=(0, 4))
         self.f_lyric_var = tk.StringVar()
-        ttk.Entry(fields, textvariable=self.f_lyric_var, width=30).grid(row=0, column=1, sticky="w", padx=(0, 10))
+        self.f_lyric_entry = ttk.Entry(fields, textvariable=self.f_lyric_var, width=30)
+        self.f_lyric_entry.grid(row=0, column=1, sticky="w", padx=(0, 10))
         ttk.Label(fields, text="Start (s):").grid(row=0, column=2, sticky="e", padx=(0, 4))
         self.f_start_var = tk.StringVar()
-        ttk.Entry(fields, textvariable=self.f_start_var, width=10).grid(row=0, column=3, sticky="w", padx=(0, 4))
+        self.f_start_entry = ttk.Entry(fields, textvariable=self.f_start_var, width=10)
+        self.f_start_entry.grid(row=0, column=3, sticky="w", padx=(0, 4))
         ttk.Button(fields, text="-0.1s", width=6, command=lambda: self._nudge_start(-0.1)).grid(row=0, column=4, padx=1)
         ttk.Button(fields, text="+0.1s", width=6, command=lambda: self._nudge_start(0.1)).grid(row=0, column=5, padx=1)
         ttk.Label(fields, text="Delay:").grid(row=1, column=0, sticky="e", padx=(0, 4), pady=(6, 0))
         self.f_delay_var = tk.StringVar()
-        ttk.Entry(fields, textvariable=self.f_delay_var, width=10).grid(row=1, column=1, sticky="w", pady=(6, 0))
+        self.f_delay_entry = ttk.Entry(fields, textvariable=self.f_delay_var, width=10)
+        self.f_delay_entry.grid(row=1, column=1, sticky="w", pady=(6, 0))
+        for entry in (self.f_lyric_entry, self.f_start_entry, self.f_delay_entry):
+            entry.bind("<Return>", lambda _e: self._apply_editor_edit())
         self.f_newline_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             fields, text="Starts new line", variable=self.f_newline_var
@@ -719,27 +724,34 @@ class GeneratorApp(tk.Tk):
         self._clear_editor_fields()
 
     def _populate_editor(self):
-        for item in self.editor_tree.get_children():
-            self.editor_tree.delete(item)
-        for i, frag in enumerate(self._edit_fragments):
-            self.editor_tree.insert(
-                "",
-                "end",
-                iid=str(i),
-                values=(
-                    i + 1,
-                    frag.get("lyric", ""),
-                    f"{float(frag.get('startTime', 0)):.2f}",
-                    f"{float(frag.get('charDelay', 0.07)):.3f}",
-                    "✓" if frag.get("newLine") else "",
-                    frag.get("color", "black"),
-                ),
-            )
-        if self._edit_index is not None and 0 <= self._edit_index < len(
-            self._edit_fragments
-        ):
-            self.editor_tree.selection_set(str(self._edit_index))
-            self.editor_tree.see(str(self._edit_index))
+        # Repopulating changes the selection, which would fire
+        # <<TreeviewSelect>> and can ping-pong with _on_editor_select's
+        # auto-apply. Suppress selection events while rebuilding.
+        self.editor_tree.unbind("<<TreeviewSelect>>")
+        try:
+            for item in self.editor_tree.get_children():
+                self.editor_tree.delete(item)
+            for i, frag in enumerate(self._edit_fragments):
+                self.editor_tree.insert(
+                    "",
+                    "end",
+                    iid=str(i),
+                    values=(
+                        i + 1,
+                        frag.get("lyric", ""),
+                        f"{float(frag.get('startTime', 0)):.2f}",
+                        f"{float(frag.get('charDelay', 0.07)):.3f}",
+                        "✓" if frag.get("newLine") else "",
+                        frag.get("color", "black"),
+                    ),
+                )
+            if self._edit_index is not None and 0 <= self._edit_index < len(
+                self._edit_fragments
+            ):
+                self.editor_tree.selection_set(str(self._edit_index))
+                self.editor_tree.see(str(self._edit_index))
+        finally:
+            self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
 
     def _clear_editor_fields(self):
         self.f_lyric_var.set("")
@@ -782,25 +794,33 @@ class GeneratorApp(tk.Tk):
         if current is None:
             return
         self.f_start_var.set(f"{max(0.0, current + delta):.2f}")
+        # Nudges apply immediately so the table/preview actually move.
+        self._apply_editor_edit()
 
-    def _apply_editor_edit(self):
-        index = self._selected_index()
+    def _apply_editor_edit(self, *, silent=False, index=None):
+        if index is None:
+            index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
-            messagebox.showwarning("Editor", "Select a fragment row first.")
-            return
+            if not silent:
+                messagebox.showwarning("Editor", "Select a fragment row first.")
+            return False
         lyric = self.f_lyric_var.get()
-        if not lyric.strip():
-            messagebox.showwarning("Editor", "Lyric text can't be empty.")
-            return
-        start = self._parse_field_float(self.f_start_var.get(), "start time")
-        delay = self._parse_field_float(self.f_delay_var.get(), "char delay")
-        if start is None or delay is None:
-            return
-        if start < 0 or delay <= 0:
-            messagebox.showwarning(
-                "Editor", "Start must be ≥ 0 and char delay must be > 0."
-            )
-            return
+        try:
+            start = float(self.f_start_var.get().replace(",", "."))
+            delay = float(self.f_delay_var.get().replace(",", "."))
+        except (ValueError, AttributeError):
+            if not silent:
+                messagebox.showwarning(
+                    "Editor", "Start and char delay must be numbers."
+                )
+            return False
+        if not lyric.strip() or start < 0 or delay <= 0:
+            if not silent:
+                messagebox.showwarning(
+                    "Editor",
+                    "Lyric text can't be empty, start must be ≥ 0 and char delay > 0.",
+                )
+            return False
         frag = dict(self._edit_fragments[index])
         frag.update(
             {
@@ -815,7 +835,21 @@ class GeneratorApp(tk.Tk):
         self._edit_index = index
         self._populate_editor()
         self._refresh_preview_from_edit()
-        self._log(f"Fragment {index + 1} updated (Apply — remember Save JSON).")
+        # Jump the preview to the edited fragment so the change is
+        # immediately visible (and audible when preview audio is playing).
+        target = min(start, self._preview_duration)
+        self.preview_scale_var.set(target)
+        self._update_preview()
+        if self._preview_audio_playing and self._pygame is not None:
+            try:
+                self._pygame.mixer.music.play(start=max(target, 0.0))
+            except Exception:
+                pass
+        elif self._preview_audio_loaded:
+            self._preview_needs_seek = True
+        if not silent:
+            self._log(f"Fragment {index + 1} updated (remember Save JSON).")
+        return True
 
     def _add_fragment(self):
         lyric = self.f_lyric_var.get() or "word "
