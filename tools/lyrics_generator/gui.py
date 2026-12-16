@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import types
 from pathlib import Path
@@ -113,6 +114,17 @@ class GeneratorApp(tk.Tk):
         self._preview_audio_playing = False
         self._preview_scrubbing = False
         self._preview_needs_seek = False
+        self._trim_playing = False
+        self._trim_scrubbing = False
+        self._trim_audio_loaded = None
+        self._trim_audio_paused = False
+        self._trim_audio_playing = False
+        self._trim_needs_seek = False
+        self._trim_start_offset = 0.0
+        self._trim_started_at = 0.0
+        self._trim_after = None
+        self._trim_duration = 0.0
+        self._duration_cache = {}
         self._edit_fragments = []
         self._edit_source_path = None
         self._edit_index = None
@@ -201,6 +213,7 @@ class GeneratorApp(tk.Tk):
         body.pack(fill="x", padx=8, pady=4)
         self.file_list = tk.Listbox(body, height=4, exportselection=False)
         self.file_list.pack(side="left", fill="x", expand=True)
+        self.file_list.bind("<<ListboxSelect>>", lambda _e: self._on_song_selected())
         buttons = ttk.Frame(body)
         buttons.pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text="Add files...", command=self._add_files, width=14).pack(fill="x", pady=2)
@@ -221,6 +234,26 @@ class GeneratorApp(tk.Tk):
         ttk.Entry(trim_row, textvariable=self.trim_end_var, width=7).pack(side="left", padx=2)
         ttk.Button(trim_row, text="Trim (sec)", command=self._trim_selected).pack(side="left", padx=6)
         ttk.Label(trim_row, text="(end blank = to end)", style="Hint.TLabel").pack(side="left")
+
+        player_row = ttk.Frame(files_frame)
+        player_row.pack(fill="x", padx=8, pady=(0, 6))
+        self.trim_play_button = ttk.Button(
+            player_row, text="Play selected", command=self._toggle_trim_play
+        )
+        self.trim_play_button.pack(side="left", padx=(0, 4))
+        self.trim_scale_var = tk.DoubleVar(value=0.0)
+        self.trim_scale = tk.Scale(
+            player_row, from_=0, to=1, resolution=0.1, orient="horizontal",
+            variable=self.trim_scale_var, showvalue=False,
+            command=lambda _v: self._update_trim_time(),
+        )
+        self.trim_scale.pack(side="left", fill="x", expand=True, padx=6)
+        self.trim_scale.bind("<ButtonPress-1>", lambda _e: self._on_trim_scrub_start())
+        self.trim_scale.bind("<ButtonRelease-1>", lambda _e: self._on_trim_scrub_end())
+        self.trim_time_var = tk.StringVar(value="0.0s / 0.0s")
+        ttk.Label(player_row, textvariable=self.trim_time_var).pack(side="left", padx=4)
+        ttk.Button(player_row, text="Set start", command=lambda: self._capture_trim_point(start=True)).pack(side="left", padx=2)
+        ttk.Button(player_row, text="Set end", command=lambda: self._capture_trim_point(start=False)).pack(side="left", padx=2)
 
         fetch_frame = section(left, "Fetch a song online (YouTube via yt-dlp)")
         fetch_row = ttk.Frame(fetch_frame)
@@ -497,6 +530,7 @@ class GeneratorApp(tk.Tk):
     def _on_close(self):
         self._stop_preview_playback()
         self._stop_preview_audio()
+        self._stop_trim_playback(stop_audio=True)
         self.destroy()
 
     # ---------- file picking ----------
@@ -637,7 +671,168 @@ class GeneratorApp(tk.Tk):
         if output.is_file() and output not in self.files:
             self.files.append(output)
             self.file_list.insert("end", str(output))
+            index = self.files.index(output)
+            self.file_list.selection_set(index)
+            self.file_list.see(index)
+            self._on_song_selected()
         self._log(f"Trimmed file added: {output.name}")
+
+    # ---------- trim player (audition the selected song while trimming) ----------
+    def _audio_duration(self, path):
+        key = str(path)
+        if key in self._duration_cache:
+            return self._duration_cache[key]
+        duration = 0.0
+        try:
+            result = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                    "-of", "csv=p=0", key,
+                ],
+                capture_output=True, text=True, timeout=30,
+            )
+            duration = float(result.stdout.strip())
+        except Exception:
+            duration = 0.0
+        self._duration_cache[key] = duration
+        return duration
+
+    def _selected_file(self):
+        selection = self.file_list.curselection()
+        if not selection:
+            return None
+        index = selection[0]
+        return self.files[index] if 0 <= index < len(self.files) else None
+
+    def _on_song_selected(self):
+        self._stop_trim_playback(stop_audio=True)
+        source = self._selected_file()
+        self._trim_duration = self._audio_duration(source) if source else 0.0
+        self.trim_scale.config(to=max(self._trim_duration, 1.0))
+        self.trim_scale_var.set(0.0)
+        self._update_trim_time()
+
+    def _update_trim_time(self):
+        position = float(self.trim_scale_var.get())
+        self.trim_time_var.set(f"{position:.1f}s / {self._trim_duration:.1f}s")
+
+    def _capture_trim_point(self, start=True):
+        position = float(self.trim_scale_var.get())
+        if start:
+            self.trim_start_var.set(f"{position:.1f}")
+            self._log(f"Trim start set to {position:.1f}s")
+        else:
+            self.trim_end_var.set(f"{position:.1f}")
+            self._log(f"Trim end set to {position:.1f}s")
+
+    def _stop_trim_playback(self, stop_audio=False):
+        self._trim_playing = False
+        self._trim_scrubbing = False
+        if self._trim_after is not None:
+            try:
+                self.after_cancel(self._trim_after)
+            except Exception:
+                pass
+            self._trim_after = None
+        self.trim_play_button.config(text="Play selected")
+        if stop_audio and self._pygame is not None:
+            try:
+                self._pygame.mixer.music.stop()
+            except Exception:
+                pass
+            self._trim_audio_loaded = None
+            self._trim_audio_paused = False
+            self._trim_audio_playing = False
+            self._trim_needs_seek = False
+
+    def _toggle_trim_play(self):
+        if self._trim_playing:
+            self._trim_start_offset = float(self.trim_scale_var.get())
+            self._stop_trim_playback()
+            if self._pygame is not None and self._trim_audio_playing:
+                try:
+                    self._pygame.mixer.music.pause()
+                except Exception:
+                    pass
+                self._trim_audio_paused = True
+                self._trim_audio_playing = False
+            return
+
+        source = self._selected_file()
+        if source is None:
+            messagebox.showwarning("Trim player", "Select a song in the list first.")
+            return
+        self._on_song_selected() if self._trim_duration == 0 else None
+        # The calculator preview and trim player share the one music channel.
+        self._stop_preview_playback()
+        pygame = self._ensure_pygame()
+        if pygame is None:
+            return
+        position = float(self.trim_scale_var.get())
+        try:
+            if self._trim_audio_loaded != str(source):
+                pygame.mixer.music.load(str(source))
+                self._trim_audio_loaded = str(source)
+                pygame.mixer.music.play(start=max(position, 0.0))
+            elif self._trim_needs_seek:
+                pygame.mixer.music.play(start=max(position, 0.0))
+            elif self._trim_audio_paused:
+                pygame.mixer.music.unpause()
+            elif not self._trim_audio_playing:
+                pygame.mixer.music.play(start=max(position, 0.0))
+            self._trim_audio_paused = False
+            self._trim_audio_playing = True
+            self._trim_needs_seek = False
+        except Exception as error:
+            self._log(f"Could not play selected song: {error}")
+            return
+        self._trim_playing = True
+        self._trim_start_offset = position
+        self._trim_started_at = time.monotonic()
+        self.trim_play_button.config(text="Pause")
+        self._trim_tick()
+
+    def _trim_tick(self):
+        if not self._trim_playing:
+            return
+        if self._trim_scrubbing:
+            self._trim_after = self.after(50, self._trim_tick)
+            return
+        position = self._trim_start_offset + (time.monotonic() - self._trim_started_at)
+        if self._trim_duration > 0 and position >= self._trim_duration:
+            self.trim_scale_var.set(self._trim_duration)
+            self._update_trim_time()
+            self._stop_trim_playback(stop_audio=True)
+            return
+        self.trim_scale_var.set(position)
+        self._update_trim_time()
+        self._trim_after = self.after(50, self._trim_tick)
+
+    def _on_trim_scrub_start(self):
+        self._trim_scrubbing = True
+
+    def _on_trim_scrub_end(self):
+        self._trim_scrubbing = False
+        self._update_trim_time()
+        position = max(float(self.trim_scale_var.get()), 0.0)
+        self._trim_start_offset = position
+        self._trim_started_at = time.monotonic()
+        if self._pygame is None:
+            return
+        try:
+            if self._trim_audio_playing:
+                self._pygame.mixer.music.play(start=position)
+                self._trim_audio_paused = False
+                self._trim_needs_seek = False
+            elif self._trim_audio_loaded is not None:
+                self._pygame.mixer.music.play(start=position)
+                self._pygame.mixer.music.pause()
+                self._trim_audio_paused = True
+                self._trim_needs_seek = False
+            else:
+                self._trim_needs_seek = True
+        except Exception:
+            self._trim_needs_seek = True
 
     def _browse_library(self):
         picked = filedialog.askdirectory(title="Cloud library folder")
@@ -773,6 +968,8 @@ class GeneratorApp(tk.Tk):
         pygame = self._ensure_pygame()
         if pygame is None or not self._preview_audio_path:
             return
+        # Share the single music channel with the trim player.
+        self._stop_trim_playback(stop_audio=True)
         try:
             if self._preview_audio_loaded != self._preview_audio_path:
                 pygame.mixer.music.load(self._preview_audio_path)

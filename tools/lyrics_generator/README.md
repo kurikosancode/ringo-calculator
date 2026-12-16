@@ -56,9 +56,11 @@ as reference* to time your exact words/lines by alignment. An optional
 checkbox also publishes into a cloud library folder (updates its
 `index.json`). A **Fetch a song online** section downloads the first
 YouTube result as MP3 (via yt-dlp; Node.js on PATH avoids HTTP 403s) into
-a chosen folder and adds it to the song list, and the selected song can
-be **trimmed** to a start/end range with ffmpeg before generating —
-handy for making short clips like the bundled ones.
+a chosen folder and adds it to the song list. The selected song can be
+auditioned with the trim player (Play/Pause + scrub slider) and trimmed
+to a start/end range with ffmpeg — use **Set start**/**Set end** while
+scrubbing to capture the exact moments, handy for making short clips
+like the bundled ones.
 
 The window is two panes: controls on the left (scrollable), and on the
 right a **calculator preview** — plays the song with the display typing in
