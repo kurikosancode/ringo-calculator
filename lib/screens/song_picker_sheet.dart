@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
+import '../services/cloud_library_service.dart';
 import '../services/song_repository.dart';
 import 'lyrics_editor_sheet.dart';
 
@@ -43,6 +44,39 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
   String _formatDuration(double seconds) {
     final total = seconds.round();
     return '${total ~/ 60}:${(total % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _syncCloud() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final error = await widget.controller.syncCloudLibrary();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          error ??
+              'Cloud library synced (${widget.controller.cloudCatalog.length} songs).',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadCloud(CloudCatalogEntry entry) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final error = await widget.controller.downloadCloudSong(entry);
+    messenger?.showSnackBar(
+      SnackBar(content: Text(error ?? 'Downloaded ${entry.title}')),
+    );
+  }
+
+  Future<void> _selectCloudSong(String songId) async {
+    for (final song in widget.controller.songs) {
+      if (song.id == songId) {
+        await widget.controller.selectSong(song);
+        break;
+      }
+    }
+    if (mounted) {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -129,6 +163,93 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
               ),
               const SizedBox(height: 8),
             ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 2),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Cloud library',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (controller.isCloudSyncing)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    TextButton.icon(
+                      onPressed: _syncCloud,
+                      icon: const Icon(Icons.sync, size: 18),
+                      label: const Text('Sync'),
+                    ),
+                ],
+              ),
+            ),
+            if (controller.cloudCatalog.isNotEmpty)
+              SizedBox(
+                height: (controller.cloudCatalog.length * 52.0)
+                    .clamp(52.0, 172.0)
+                    .toDouble(),
+                child: ListView.builder(
+                  padding: EdgeInsets.zero,
+                  itemCount: controller.cloudCatalog.length,
+                  itemBuilder: (context, index) {
+                    final entry = controller.cloudCatalog[index];
+                    final downloaded = controller.isCloudDownloaded(entry.id);
+                    final update = controller.cloudUpdateAvailable(entry);
+                    final downloading =
+                        controller.downloadingCloudId == entry.id;
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        downloaded
+                            ? Icons.cloud_done_outlined
+                            : Icons.cloud_outlined,
+                      ),
+                      title: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        downloaded
+                            ? update
+                                ? 'Update available · ${entry.updatedAt}'
+                                : 'Downloaded · ${entry.updatedAt}'
+                            : 'Not downloaded · ${entry.updatedAt}',
+                      ),
+                      trailing: downloading
+                          ? SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                value: controller.cloudDownloadProgress,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : downloaded
+                              ? update
+                                  ? IconButton(
+                                      icon: const Icon(Icons.update),
+                                      tooltip: 'Update song',
+                                      onPressed: () => _downloadCloud(entry),
+                                    )
+                                  : const Icon(Icons.check)
+                              : IconButton(
+                                  icon: const Icon(Icons.download),
+                                  tooltip: 'Download song',
+                                  onPressed: () => _downloadCloud(entry),
+                                ),
+                      onTap: downloaded
+                          ? () => _selectCloudSong(entry.id)
+                          : () => _downloadCloud(entry),
+                    );
+                  },
+                ),
+              ),
             Expanded(
               child: songs.isEmpty
                   ? Center(
@@ -162,7 +283,7 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
                           subtitle: Text(
                             '${song.lyrics.length} lyric segments'
                             '${song.hasAudio ? '' : ' · no audio'}'
-                            '${song.isImported ? ' · imported' : ''}'
+                            '${song.isCloud ? ' · cloud' : song.isImported ? ' · imported' : ''}'
                             '${controller.hasLyricsOverride(song.id) ? ' · edited' : ''}'
                             '${savedPosition != null && savedPosition >= 2 ? ' · resume ${_formatDuration(savedPosition)}' : ''}',
                           ),

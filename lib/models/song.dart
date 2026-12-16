@@ -9,6 +9,7 @@ class Song {
     this.audioAsset,
     this.audioFilePath,
     this.isImported = false,
+    this.isCloud = false,
   });
 
   final String id;
@@ -23,9 +24,13 @@ class Song {
 
   final bool isImported;
 
+  /// Downloaded from the cloud library (files live in the cloud songs
+  /// directory; counts as imported for storage purposes).
+  final bool isCloud;
+
   bool get hasAudio => audioAsset != null || audioFilePath != null;
 
-  Song copyWith({List<LyricLine>? lyrics}) {
+  Song copyWith({List<LyricLine>? lyrics, bool? isCloud}) {
     return Song(
       id: id,
       title: title,
@@ -33,6 +38,7 @@ class Song {
       audioAsset: audioAsset,
       audioFilePath: audioFilePath,
       isImported: isImported,
+      isCloud: isCloud ?? this.isCloud,
     );
   }
 

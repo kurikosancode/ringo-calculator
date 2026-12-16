@@ -63,6 +63,15 @@ class SongRepository {
     return dir;
   }
 
+  Future<Directory> _cloudDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docs.path, 'cloud_songs'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
   Future<List<Song>> loadImportedSongs(List<ImportedSongMeta> metas) async {
     final dir = await _importedDir();
     final songs = <Song>[];
@@ -91,6 +100,57 @@ class SongRepository {
       }
     }
     return songs;
+  }
+
+  Future<List<Song>> loadCloudSongs(List<CloudSongMeta> metas) async {
+    final dir = await _cloudDir();
+    final songs = <Song>[];
+    for (final meta in metas) {
+      final lyricsFile = File(p.join(dir.path, '${meta.id}.json'));
+      final audioFile = File(p.join(dir.path, '${meta.id}.mp3'));
+      if (!await lyricsFile.exists()) {
+        continue;
+      }
+      try {
+        final lyrics = parseLyrics(await lyricsFile.readAsString());
+        if (lyrics.isEmpty) {
+          continue;
+        }
+        songs.add(
+          Song(
+            id: meta.id,
+            title: meta.title,
+            lyrics: lyrics,
+            audioFilePath: await audioFile.exists() ? audioFile.path : null,
+            isImported: true,
+            isCloud: true,
+          ),
+        );
+      } catch (_) {
+        // Skip broken downloads; the user can re-download from the cloud.
+      }
+    }
+    return songs;
+  }
+
+  Future<void> writeCloudSongFiles(
+    String id,
+    String jsonText,
+    List<int> mp3Bytes,
+  ) async {
+    final dir = await _cloudDir();
+    await File(p.join(dir.path, '$id.json')).writeAsString(jsonText);
+    await File(p.join(dir.path, '$id.mp3')).writeAsBytes(mp3Bytes);
+  }
+
+  Future<void> deleteCloudSongFiles(String id) async {
+    final dir = await _cloudDir();
+    for (final extension in ['json', 'mp3']) {
+      final file = File(p.join(dir.path, '$id.$extension'));
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
   }
 
   /// Copies a picked lyrics file (and optional audio file) into the app

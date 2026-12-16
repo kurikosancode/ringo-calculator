@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
+import '../logic/lyrics_engine.dart';
 import '../models/lyric_line.dart';
 import '../models/song.dart';
+import '../services/cloud_library_service.dart';
 
 Future<void> showLyricsEditor(
   BuildContext context,
@@ -245,6 +247,144 @@ class _LyricsEditorSheetState extends State<LyricsEditorSheet> {
     });
   }
 
+  Future<void> _fetchLyrics() async {
+    final titleController = TextEditingController(text: widget.song.title);
+    final artistController = TextEditingController();
+    var results = <LrcSearchResult>[];
+    var searching = false;
+    String? errorText;
+
+    final chosenText = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Fetch lyric text'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: titleController,
+                            decoration: const InputDecoration(
+                              labelText: 'Title',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: artistController,
+                            decoration: const InputDecoration(
+                              labelText: 'Artist (optional)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.tonal(
+                      onPressed: searching
+                          ? null
+                          : () async {
+                              setDialogState(() {
+                                searching = true;
+                                errorText = null;
+                              });
+                              try {
+                                results =
+                                    await widget.controller.searchLrcLyrics(
+                                  titleController.text,
+                                  artistController.text,
+                                );
+                                if (results.isEmpty) {
+                                  setDialogState(() {
+                                    errorText =
+                                        'No lyrics found. Try another title or artist.';
+                                  });
+                                }
+                              } catch (_) {
+                                setDialogState(() {
+                                  errorText =
+                                      'Search failed. Check your connection.';
+                                });
+                              } finally {
+                                if (dialogContext.mounted) {
+                                  setDialogState(() => searching = false);
+                                }
+                              }
+                            },
+                      child: const Text('Search LRCLIB'),
+                    ),
+                    if (searching)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (errorText != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          errorText!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                    if (results.isNotEmpty)
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final result in results)
+                              ListTile(
+                                title: Text(result.trackName),
+                                subtitle: Text(result.artistName),
+                                onTap: () => Navigator.pop(
+                                  dialogContext,
+                                  result.displayLyricsText,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    titleController.dispose();
+    artistController.dispose();
+
+    if (chosenText == null || chosenText.trim().isEmpty || !mounted) {
+      return;
+    }
+    final aligned =
+        alignReferenceLyrics(plainText: chosenText, existing: _edited);
+    setState(() => _edited = aligned);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text('Lyric text applied. Review the lines, then Save.'),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     await widget.controller.saveLyricsOverride(widget.song.id, _edited);
@@ -317,6 +457,11 @@ class _LyricsEditorSheetState extends State<LyricsEditorSheet> {
                     tooltip: 'Reset to original lyrics',
                     onPressed: _reset,
                   ),
+                IconButton(
+                  icon: const Icon(Icons.cloud_download_outlined),
+                  tooltip: 'Fetch lyric text from LRCLIB',
+                  onPressed: _fetchLyrics,
+                ),
                 IconButton(
                   icon: const Icon(Icons.close),
                   tooltip: 'Close without saving',

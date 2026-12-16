@@ -28,13 +28,23 @@ The app has two modes that share the same calculator-looking keypad:
 - Each song has a built-in **lyrics editor** (pencil icon in the library):
   tap a line to change its start time, seconds-per-character and color, or
   shift every timing at once. Edits are saved per song as overrides (bundled
-  files stay untouched) and can be reset to the original.
+  files stay untouched) and can be reset to the original. The editor can also
+  **fetch lyric text from LRCLIB** (cloud icon): searched text is aligned to
+  the song's existing timings — handy on a phone with no PC.
 - Settings include dark mode, volume, keep-screen-on, lyric text size and
   typing speed.
+- **Cloud library**: songs (MP3 + timing JSON) hosted in the
+  `kurikosancode/ringo-calculator-library` repo. **Sync** in the library
+  downloads the catalog; songs are fetched on demand, cached on-device for
+  offline use, and flagged when a newer version exists. Publishing a song
+  there (see generator `--publish-to`) reaches installed apps with no APK
+  rebuild.
 - **Automatic lyric timings**: `tools/lyrics_generator` transcribes an MP3
   into timing JSON with faster-whisper (speech VAD deliberately off — it
-  rejects sung vocals). See that folder's README; generated drafts land in
-  `tools/lyrics_generator/output/` for review before use.
+  rejects sung vocals). Options include reference text (`--lyrics`),
+  LRCLIB auto-fetch (`--fetch-lyrics`), publishing to the cloud library
+  (`--publish-to`), and a desktop GUI (`gui.py`). See that folder's README;
+  generated drafts land in `tools/lyrics_generator/output/` for review.
 
 ## Project layout
 

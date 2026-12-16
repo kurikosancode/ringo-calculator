@@ -7,6 +7,7 @@ import 'package:ringo_calculator/logic/math_evaluator.dart';
 import 'package:ringo_calculator/models/lyric_line.dart';
 import 'package:ringo_calculator/models/song.dart';
 import 'package:ringo_calculator/services/audio_service.dart';
+import 'package:ringo_calculator/services/cloud_library_service.dart';
 import 'package:ringo_calculator/services/settings_service.dart';
 import 'package:ringo_calculator/services/song_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,6 +94,8 @@ class _FakeSongRepository extends SongRepository {
   _FakeSongRepository(this._songs);
 
   final List<Song> _songs;
+  final Map<String, String> cloudJson = {};
+  final Map<String, List<int>> cloudMp3 = {};
 
   @override
   Future<List<Song>> loadBundledSongs() async => _songs;
@@ -100,6 +103,67 @@ class _FakeSongRepository extends SongRepository {
   @override
   Future<List<Song>> loadImportedSongs(List<ImportedSongMeta> metas) async =>
       const [];
+
+  @override
+  Future<List<Song>> loadCloudSongs(List<CloudSongMeta> metas) async => [
+        for (final meta in metas)
+          if (cloudJson.containsKey(meta.id))
+            Song(
+              id: meta.id,
+              title: meta.title,
+              lyrics: parseLyrics(cloudJson[meta.id]!),
+              audioFilePath: 'cloud/${meta.id}.mp3',
+              isImported: true,
+              isCloud: true,
+            ),
+      ];
+
+  @override
+  Future<void> writeCloudSongFiles(
+    String id,
+    String jsonText,
+    List<int> mp3Bytes,
+  ) async {
+    cloudJson[id] = jsonText;
+    cloudMp3[id] = mp3Bytes;
+  }
+
+  @override
+  Future<void> deleteCloudSongFiles(String id) async {
+    cloudJson.remove(id);
+    cloudMp3.remove(id);
+  }
+}
+
+class _FakeCloudService extends CloudLibraryService {
+  _FakeCloudService(this._catalog);
+
+  final List<CloudCatalogEntry> _catalog;
+
+  @override
+  Future<List<CloudCatalogEntry>> fetchCatalog() async => _catalog;
+
+  @override
+  Future<List<int>> downloadFile(
+    String relativePath, {
+    void Function(double progress)? onProgress,
+  }) async {
+    onProgress?.call(1);
+    if (relativePath.endsWith('.json')) {
+      return utf8.encode(
+        jsonEncode([
+          {
+            'lyric': 'Cloud ',
+            'startTime': 0,
+            'charDelay': 0.1,
+            'newLine': true,
+            'color': 'black',
+          },
+        ]),
+      );
+    }
+    return [1, 2, 3];
+  }
 }
 
 Future<AppController> _makeController(List<Song> songs) async {
@@ -271,5 +335,46 @@ void main() {
     expect(controller.hasLyricsOverride('beta'), isFalse);
     expect(controller.lyricsFor('beta').first.lyric, 'La ');
     expect(controller.lyricsFor('beta').first.colorName, 'black');
+  });
+
+  test('cloud sync and download registers and persists the song', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsService.load();
+    final controller = AppController(
+      settings: settings,
+      repository: _FakeSongRepository([_song('alpha', 'Alpha')]),
+      audio: _FakeAudioService(),
+      evaluator: MathEvaluator(),
+      cloudService: _FakeCloudService(const [
+        CloudCatalogEntry(
+          id: 'beta',
+          title: 'Beta',
+          mp3: 'songs/beta.mp3',
+          json: 'json/beta.json',
+          updatedAt: '2026-12-16',
+        ),
+      ]),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    expect(controller.cloudCatalog, isEmpty);
+    expect(await controller.syncCloudLibrary(), isNull);
+    expect(controller.cloudCatalog.single.id, 'beta');
+    expect(controller.isCloudDownloaded('beta'), isFalse);
+
+    expect(
+      await controller.downloadCloudSong(controller.cloudCatalog.single),
+      isNull,
+    );
+    expect(controller.isCloudDownloaded('beta'), isTrue);
+    final song = controller.songs.firstWhere((s) => s.id == 'beta');
+    expect(song.isCloud, isTrue);
+    expect(song.lyrics.single.lyric, 'Cloud ');
+    expect(settings.cloudSongs.single.id, 'beta');
+    expect(
+      controller.cloudUpdateAvailable(controller.cloudCatalog.single),
+      isFalse,
+    );
   });
 }

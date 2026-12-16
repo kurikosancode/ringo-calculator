@@ -17,6 +17,30 @@ class ImportedSongMeta {
   }
 }
 
+/// A cloud-library song the user has downloaded to this device.
+class CloudSongMeta {
+  const CloudSongMeta({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String title;
+  final String updatedAt;
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'title': title, 'updatedAt': updatedAt};
+
+  factory CloudSongMeta.fromJson(Map<String, dynamic> json) {
+    return CloudSongMeta(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      updatedAt: json['updatedAt'] as String? ?? '',
+    );
+  }
+}
+
 /// Typed access to everything the app persists.
 class SettingsService {
   SettingsService(this._prefs);
@@ -41,6 +65,7 @@ class SettingsService {
   static const _lyricsFontScaleKey = 'lyricsFontScale';
   static const _typingSpeedKey = 'typingSpeed';
   static const _lyricsOverridesKey = 'lyricsOverrides';
+  static const _cloudSongsKey = 'cloudSongs';
 
   String? get clearText => _prefs.getString(_clearTextKey);
 
@@ -162,6 +187,31 @@ class SettingsService {
 
   Future<void> setLyricsOverrides(Map<String, String> overrides) async {
     await _prefs.setString(_lyricsOverridesKey, jsonEncode(overrides));
+  }
+
+  List<CloudSongMeta> get cloudSongs {
+    final raw = _prefs.getString(_cloudSongsKey);
+    if (raw == null) {
+      return const [];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const [];
+      }
+      return decoded
+          .whereType<Map>()
+          .map((m) => CloudSongMeta.fromJson(Map<String, dynamic>.from(m)))
+          .where((m) => m.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> setCloudSongs(List<CloudSongMeta> songs) async {
+    final encoded = jsonEncode(songs.map((s) => s.toJson()).toList());
+    await _prefs.setString(_cloudSongsKey, encoded);
   }
 
   List<ImportedSongMeta> get importedSongs {

@@ -20,11 +20,16 @@ Examples:
 """
 
 import argparse
+import bisect
+import datetime
 import difflib
 import json
 import re
+import shutil
 import statistics
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from faster_whisper import WhisperModel
@@ -32,6 +37,173 @@ from faster_whisper import WhisperModel
 
 def _clamp(value, lo, hi):
     return max(lo, min(hi, value))
+
+
+def _normalize_word(word):
+    return re.sub(r"[^\w']", "", word.lower())
+
+
+def _format_title(stem):
+    """you'll_be_safe_here -> You'll Be Safe Here (matches the Dart app)."""
+    words = stem.replace("_", " ").split()
+    return " ".join(w[:1].upper() + w[1:] for w in words if w)
+
+
+def _strip_lrc(synced):
+    lines = []
+    for line in synced.splitlines():
+        text = re.sub(r"^(\[\d{1,2}:\d{2}(?:\.\d+)?\])+\s*", "", line).strip()
+        if text:
+            lines.append(text)
+    return "\n".join(lines)
+
+
+def fetch_plain_lyrics(title, artist=None):
+    """Best-effort plain-lyrics lookup on LRCLIB (no API key needed)."""
+    params = {"q": f"{artist or ''} {title}".strip()}
+    if artist:
+        params["artist_name"] = artist
+    url = "https://lrclib.net/api/search?" + urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "ringo-calculator-lyrics-generator/1.0"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except Exception as error:  # network, HTTP, JSON — caller reports it
+        print(f"  ! LRCLIB lookup failed: {error}")
+        return None
+
+    best_plain = None
+    best_score = -1
+    for item in data if isinstance(data, list) else []:
+        plain = (item.get("plainLyrics") or "").strip()
+        if not plain and item.get("syncedLyrics"):
+            plain = _strip_lrc(item["syncedLyrics"])
+        if not plain:
+            continue
+        score = 0
+        if _normalize_word(item.get("trackName", "")) == _normalize_word(title):
+            score += 2
+        if artist and _normalize_word(item.get("artistName", "")) == _normalize_word(artist):
+            score += 1
+        if score > best_score:
+            best_score = score
+            best_plain = plain
+    return best_plain
+
+
+def align_reference(words, reference_text, args):
+    """Time known reference words using transcribed word timestamps as
+    anchors (difflib alignment); interpolate words without a match."""
+    ref_lines = [line.split() for line in reference_text.splitlines()]
+    ref_lines = [line for line in ref_lines if line]
+    flat = [
+        (line_index, word_index, word)
+        for line_index, line in enumerate(ref_lines)
+        for word_index, word in enumerate(line)
+    ]
+    if not flat or not words:
+        return _words_to_fragments(words, args)
+
+    ref_keys = [_normalize_word(w) for _, _, w in flat]
+    tr_keys = [_normalize_word(w["text"]) for w in words]
+    anchors = {}
+    matcher = difflib.SequenceMatcher(a=ref_keys, b=tr_keys, autojunk=False)
+    for block in matcher.get_matching_blocks():
+        for offset in range(block.size):
+            if ref_keys[block.a + offset]:
+                anchors[block.a + offset] = words[block.b + offset]["start"]
+
+    anchor_indexes = sorted(anchors)
+    spacings = []
+    for a, b in zip(anchor_indexes, anchor_indexes[1:]):
+        if b > a:
+            spacings.append((anchors[b] - anchors[a]) / (b - a))
+    avg_spacing = statistics.median(spacings) if spacings else 0.35
+
+    times = []
+    for i in range(len(flat)):
+        if i in anchors:
+            times.append(anchors[i])
+            continue
+        pos = bisect.bisect_left(anchor_indexes, i)
+        prev_i = anchor_indexes[pos - 1] if pos > 0 else None
+        next_i = anchor_indexes[pos] if pos < len(anchor_indexes) else None
+        if prev_i is not None and next_i is not None:
+            frac = (i - prev_i) / (next_i - prev_i)
+            times.append(anchors[prev_i] + frac * (anchors[next_i] - anchors[prev_i]))
+        elif next_i is not None:
+            times.append(max(0.0, anchors[next_i] - (next_i - i) * avg_spacing))
+        elif prev_i is not None:
+            times.append(anchors[prev_i] + (i - prev_i) * avg_spacing)
+        else:
+            times.append(i * avg_spacing)
+
+    fragments = []
+    for idx, (line_index, word_index, word) in enumerate(flat):
+        if idx + 1 < len(flat):
+            available = times[idx + 1] - times[idx]
+            same_line_next = flat[idx + 1][0] == line_index
+        else:
+            available = avg_spacing
+            same_line_next = False
+        if available <= 0:
+            available = avg_spacing
+        delay = _clamp(
+            available / max(len(word), 1),
+            args.char_delay_min,
+            args.char_delay_max,
+        )
+        fragments.append(
+            {
+                "lyric": word + (" " if same_line_next else ""),
+                "startTime": round(max(times[idx], 0.0), 3),
+                "charDelay": round(delay, 4),
+                "newLine": word_index == 0,
+                "color": "black",
+            }
+        )
+    return fragments
+
+
+def publish_song(library_dir, audio_path, fragments, title=None):
+    """Copy MP3 + timing JSON into a cloud-library folder and update its
+    index.json catalog. Returns the catalog entry."""
+    library_dir = Path(library_dir)
+    songs_dir = library_dir / "songs"
+    json_dir = library_dir / "json"
+    songs_dir.mkdir(parents=True, exist_ok=True)
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    stem = audio_path.stem
+    shutil.copy2(audio_path, songs_dir / audio_path.name)
+    (json_dir / f"{stem}.json").write_text(
+        json.dumps(fragments, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    index_path = library_dir / "index.json"
+    entries = []
+    if index_path.is_file():
+        try:
+            loaded = json.loads(index_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                entries = loaded
+        except Exception:
+            entries = []
+    entry = {
+        "id": stem,
+        "title": title or _format_title(stem),
+        "mp3": f"songs/{audio_path.name}",
+        "json": f"json/{stem}.json",
+        "updatedAt": datetime.date.today().isoformat(),
+    }
+    entries = [e for e in entries if e.get("id") != stem] + [entry]
+    entries.sort(key=lambda e: e.get("title", "").lower())
+    index_path.write_text(
+        json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return entry
 
 
 def _load_model(name, device, compute_type):
@@ -192,6 +364,11 @@ def main():
     parser.add_argument("--char-delay-max", type=float, default=0.15)
     parser.add_argument("--compare", default=None, help="Manual timing JSON to compare against (single file inputs)")
     parser.add_argument("--vad", action="store_true", help="Enable speech VAD filtering (not recommended for singing: it rejects sung vocals)")
+    parser.add_argument("--lyrics", default=None, help="Reference lyric text file: output uses these exact words/lines, timed by aligning to the transcription")
+    parser.add_argument("--fetch-lyrics", action="store_true", help="Fetch reference lyrics from LRCLIB by --title/--artist or filename")
+    parser.add_argument("--title", default=None, help="Song title for --fetch-lyrics / publish catalog")
+    parser.add_argument("--artist", default=None, help="Artist for --fetch-lyrics")
+    parser.add_argument("--publish-to", default=None, help="Cloud library folder: copy MP3+JSON there and update its index.json")
     args = parser.parse_args()
 
     files = _collect_inputs(args)
@@ -201,6 +378,13 @@ def main():
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    reference_from_file = None
+    if args.lyrics:
+        reference_from_file = Path(args.lyrics).read_text(
+            encoding="utf-8", errors="replace"
+        )
+
     model = _load_model(args.model, args.device, args.compute_type)
 
     for audio_path in files:
@@ -209,7 +393,19 @@ def main():
         if not words:
             print(f"  ! No words detected in {audio_path.name}; skipping.")
             continue
-        fragments = _words_to_fragments(words, args)
+
+        reference_text = reference_from_file
+        if reference_text is None and args.fetch_lyrics:
+            title = args.title or _format_title(audio_path.stem)
+            print(f"  Fetching lyrics for '{title}' from LRCLIB ...", flush=True)
+            reference_text = fetch_plain_lyrics(title, args.artist)
+            if not reference_text:
+                print("  ! No lyrics found on LRCLIB; using transcription only.")
+
+        if reference_text:
+            fragments = align_reference(words, reference_text, args)
+        else:
+            fragments = _words_to_fragments(words, args)
         out_path = output_dir / (audio_path.stem + ".json")
         out_path.write_text(
             json.dumps(fragments, ensure_ascii=False, indent=2),
@@ -220,6 +416,14 @@ def main():
             f"({len(fragments)} fragments, language={info.language} "
             f"p={info.language_probability:.2f}, audio {info.duration:.1f}s)"
         )
+        if args.publish_to:
+            entry = publish_song(
+                Path(args.publish_to),
+                audio_path,
+                fragments,
+                title=args.title or _format_title(audio_path.stem),
+            )
+            print(f"  -> published to cloud library as '{entry['title']}'")
         if args.compare and len(files) == 1:
             _compare(fragments, args.compare)
     return 0

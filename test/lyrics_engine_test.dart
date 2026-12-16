@@ -47,6 +47,30 @@ void main() {
     );
   });
 
+  test('alignReferenceLyrics applies reference words and lines', () {
+    final existing = [
+      line('Hel', 0, newLine: true),
+      line('lo ', 0.3),
+      line('world', 1.0),
+    ];
+    final aligned = alignReferenceLyrics(
+      plainText: 'Hello there\nNew line',
+      existing: existing,
+    );
+
+    final texts = aligned.map((l) => l.lyric.trim()).toList();
+    expect(texts, ['Hello', 'there', 'New', 'line']);
+    // Matched word keeps its anchored start time.
+    expect(aligned.first.startTime, 0);
+    // Reference line breaks become newLine flags.
+    expect(aligned[0].newLine, isTrue);
+    expect(aligned[2].newLine, isTrue);
+    expect(aligned[1].newLine, isFalse);
+    // Interpolated starts stay ordered and within the existing span-ish.
+    expect(aligned[1].startTime, greaterThan(0));
+    expect(aligned[3].startTime, greaterThan(aligned[2].startTime));
+  });
+
   test('appends fragments of the same display line', () {
     expect(lyricsFrameAt(lines, 1.0).displayText, 'Hello w');
   });

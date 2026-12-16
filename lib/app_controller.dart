@@ -12,6 +12,7 @@ import 'logic/math_evaluator.dart';
 import 'models/lyric_line.dart';
 import 'models/song.dart';
 import 'services/audio_service.dart';
+import 'services/cloud_library_service.dart';
 import 'services/settings_service.dart';
 import 'services/song_repository.dart';
 
@@ -27,10 +28,12 @@ class AppController extends ChangeNotifier {
     required SongRepository repository,
     required AudioService audio,
     required MathEvaluator evaluator,
+    CloudLibraryService? cloudService,
   })  : _settings = settings,
         _repository = repository,
         _audio = audio,
-        _evaluator = evaluator {
+        _evaluator = evaluator,
+        _cloudService = cloudService ?? CloudLibraryService() {
     _ticker = Ticker(_onTick);
   }
 
@@ -38,6 +41,7 @@ class AppController extends ChangeNotifier {
   final SongRepository _repository;
   final AudioService _audio;
   final MathEvaluator _evaluator;
+  final CloudLibraryService _cloudService;
   late final Ticker _ticker;
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
@@ -83,6 +87,11 @@ class AppController extends ChangeNotifier {
   List<String> _recentSongIds = const [];
   Map<String, String> _lyricsOverrides = const {};
   Map<String, List<LyricLine>> _originalLyricsById = const {};
+  Map<String, CloudSongMeta> _cloudMetas = {};
+  List<CloudCatalogEntry> _cloudCatalog = const [];
+  bool _cloudSyncing = false;
+  String? _downloadingCloudId;
+  double? _cloudDownloadProgress;
   bool _darkMode = false;
   double _volume = 1;
   bool _keepScreenAwakeEnabled = true;
@@ -101,6 +110,9 @@ class AppController extends ChangeNotifier {
     _savedPositions = Map<String, double>.from(_settings.playbackPositions);
     _recentSongIds = List<String>.from(_settings.recentSongIds);
     _lyricsOverrides = Map<String, String>.from(_settings.lyricsOverrides);
+    _cloudMetas = {
+      for (final meta in _settings.cloudSongs) meta.id: meta,
+    };
     _keepScreenAwakeEnabled = _settings.keepScreenAwakeEnabled;
     _lyricsFontScale = _settings.lyricsFontScale.clamp(0.8, 1.5).toDouble();
     _typingSpeed = _settings.typingSpeed.clamp(0.5, 2.0).toDouble();
@@ -114,6 +126,7 @@ class AppController extends ChangeNotifier {
     _songs = [
       ...await _repository.loadBundledSongs(),
       ...await _repository.loadImportedSongs(_settings.importedSongs),
+      ...await _repository.loadCloudSongs(_settings.cloudSongs),
     ];
 
     // Remember the untouched lyrics so the editor can reset a song, then
@@ -357,22 +370,34 @@ class AppController extends ChangeNotifier {
       await stop();
       _currentSong = null;
     }
-    await _repository.deleteImportedSong(song.id);
+    if (song.isCloud) {
+      await _repository.deleteCloudSongFiles(song.id);
+      if (_cloudMetas.remove(song.id) != null) {
+        _cloudMetas = Map<String, CloudSongMeta>.from(_cloudMetas);
+        await _settings.setCloudSongs(_cloudMetas.values.toList());
+      }
+    } else {
+      await _repository.deleteImportedSong(song.id);
+      await _settings.setImportedSongs(
+        _settings.importedSongs.where((m) => m.id != song.id).toList(),
+      );
+    }
     _songs = _songs.where((s) => s.id != song.id).toList();
-    await _settings.setImportedSongs(
-      _settings.importedSongs.where((m) => m.id != song.id).toList(),
-    );
     if (_favoriteIds.remove(song.id)) {
       await _settings.setFavoriteSongIds(_favoriteIds);
     }
     await _clearSavedPosition(song.id);
-    if (_lyricsOverrides.remove(song.id) != null) {
-      _lyricsOverrides = Map<String, String>.from(_lyricsOverrides);
-      await _settings.setLyricsOverrides(_lyricsOverrides);
+    // Cloud downloads keep their editor overrides: re-downloading the song
+    // restores your edits on top of the fresh base lyrics.
+    if (!song.isCloud) {
+      if (_lyricsOverrides.remove(song.id) != null) {
+        _lyricsOverrides = Map<String, String>.from(_lyricsOverrides);
+        await _settings.setLyricsOverrides(_lyricsOverrides);
+      }
+      _originalLyricsById = Map<String, List<LyricLine>>.from(
+        _originalLyricsById,
+      )..remove(song.id);
     }
-    _originalLyricsById = Map<String, List<LyricLine>>.from(
-      _originalLyricsById,
-    )..remove(song.id);
     if (_recentSongIds.contains(song.id)) {
       _recentSongIds = _recentSongIds.where((id) => id != song.id).toList();
       await _settings.setRecentSongIds(_recentSongIds);
@@ -437,6 +462,137 @@ class AppController extends ChangeNotifier {
       _frame = lyricsFrameAt(lines, _position, typingSpeed: _typingSpeed);
     }
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------
+  // Cloud library (GitHub-hosted catalog; songs download on demand)
+  // ---------------------------------------------------------------------
+
+  List<CloudCatalogEntry> get cloudCatalog => List.unmodifiable(_cloudCatalog);
+  bool get isCloudSyncing => _cloudSyncing;
+  String? get downloadingCloudId => _downloadingCloudId;
+  double? get cloudDownloadProgress => _cloudDownloadProgress;
+
+  bool isCloudDownloaded(String songId) => _cloudMetas.containsKey(songId);
+
+  bool cloudUpdateAvailable(CloudCatalogEntry entry) {
+    final downloaded = _cloudMetas[entry.id];
+    return downloaded != null &&
+        entry.updatedAt.isNotEmpty &&
+        downloaded.updatedAt != entry.updatedAt;
+  }
+
+  Future<String?> syncCloudLibrary() async {
+    if (_cloudSyncing) {
+      return null;
+    }
+    _cloudSyncing = true;
+    notifyListeners();
+    try {
+      _cloudCatalog = await _cloudService.fetchCatalog();
+      return null;
+    } catch (_) {
+      return 'Could not reach the cloud library. Check your connection.';
+    } finally {
+      _cloudSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Downloads (or re-downloads, for updates) one catalog song into local
+  /// storage and registers it. Returns an error message on failure.
+  Future<String?> downloadCloudSong(CloudCatalogEntry entry) async {
+    if (_downloadingCloudId != null) {
+      return 'A download is already running.';
+    }
+    _downloadingCloudId = entry.id;
+    _cloudDownloadProgress = 0;
+    notifyListeners();
+
+    final isCurrent = _currentSong?.id == entry.id;
+    try {
+      if (isCurrent && _isPlaying) {
+        await _haltPlayback();
+      }
+      final mp3Bytes = await _cloudService.downloadFile(
+        entry.mp3,
+        onProgress: (progress) {
+          _cloudDownloadProgress = progress * 0.75;
+          notifyListeners();
+        },
+      );
+      final jsonBytes = await _cloudService.downloadFile(
+        entry.json,
+        onProgress: (progress) {
+          _cloudDownloadProgress = 0.75 + progress * 0.25;
+          notifyListeners();
+        },
+      );
+      await _repository.writeCloudSongFiles(
+        entry.id,
+        utf8.decode(jsonBytes),
+        mp3Bytes,
+      );
+
+      final meta = CloudSongMeta(
+        id: entry.id,
+        title: entry.title,
+        updatedAt: entry.updatedAt,
+      );
+      _cloudMetas = {..._cloudMetas, entry.id: meta};
+      await _settings.setCloudSongs(_cloudMetas.values.toList());
+
+      final loaded = await _repository.loadCloudSongs([meta]);
+      if (loaded.isNotEmpty) {
+        final base = loaded.first;
+        _originalLyricsById = {..._originalLyricsById, entry.id: base.lyrics};
+        var song = base;
+        final rawOverride = _lyricsOverrides[entry.id];
+        if (rawOverride != null) {
+          try {
+            final parsed = parseLyrics(rawOverride);
+            if (parsed.isNotEmpty) {
+              song = base.copyWith(lyrics: parsed);
+            }
+          } catch (_) {
+            // Keep the freshly downloaded lyrics.
+          }
+        }
+        _songs = [
+          for (final existing in _songs)
+            if (existing.id != entry.id) existing,
+          song,
+        ];
+        if (isCurrent) {
+          _currentSong = song;
+          _duration = 0;
+          final estimated = song.estimatedDuration.inMilliseconds / 1000;
+          if (estimated > 0 && _position > estimated) {
+            _position = estimated;
+            _anchorPosition = _position;
+          }
+          _frame = lyricsFrameAt(
+            song.lyrics,
+            _position,
+            typingSpeed: _typingSpeed,
+          );
+        }
+      }
+      return null;
+    } catch (_) {
+      return 'Download failed. Check your connection and try again.';
+    } finally {
+      _downloadingCloudId = null;
+      _cloudDownloadProgress = null;
+      notifyListeners();
+    }
+  }
+
+  Future<List<LrcSearchResult>> searchLrcLyrics(
+    String title,
+    String artist,
+  ) {
+    return _cloudService.searchLrc(title, artist);
   }
 
   // ---------------------------------------------------------------------

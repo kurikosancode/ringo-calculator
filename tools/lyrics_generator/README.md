@@ -22,6 +22,18 @@ python generate_timings.py C:\path\to\song.mp3
 # A whole folder of MP3s
 python generate_timings.py C:\path\to\songs\ -o output\
 
+# Use known lyric text: exact wording/lines, timed by aligning the
+# transcription to your words
+python generate_timings.py song.mp3 --lyrics lyrics.txt
+
+# Auto-fetch the lyric text from LRCLIB (by filename, or --title/--artist)
+python generate_timings.py song.mp3 --fetch-lyrics
+
+# Generate AND publish into a local clone of the cloud library repo
+# (copies MP3 + JSON there and updates index.json; then git push it —
+# installed apps pick the song up via Sync, no APK rebuild)
+python generate_timings.py song.mp3 --publish-to C:\path\to\ringo-calculator-library
+
 # Compare against hand-made timings (drift report)
 python generate_timings.py song.mp3 --compare manual.json
 
@@ -29,6 +41,13 @@ python generate_timings.py song.mp3 --compare manual.json
 #          --language en|tl|ja|... (default: auto-detect)
 #          --min-newline-gap 0.8  (pause that starts a new display line)
 ```
+
+## GUI
+
+`python gui.py` opens a desktop window: pick MP3s, choose transcription
+only / a lyric text file / LRCLIB fetch, optionally publish to the cloud
+library folder, and watch the log. (On the dev machine there is also a
+desktop shortcut `.bat` that launches it with `pythonw`.)
 
 ## Notes
 
