@@ -19,9 +19,10 @@ The app has two modes that share the same calculator-looking keypad:
   stops it and `C` shows your custom clear message.
 - **Real calculator**: hold `.` to switch. `=` evaluates normally, with a
   live result preview and long-press `C` to delete one character. In
-  **landscape** (either mode) a scientific row (`sin cos tan √ ln log π e ^`,
-  DEG/RAD, history) appears beside the display; portrait stays a plain basic
-  calculator. Switching to this mode silences any playing song.
+  **landscape** (either mode) the display stays on top and the keypad gains
+  extra scientific columns (`sin cos tan √ ln log π e ^`, DEG/RAD, history)
+  beside the basic keys; portrait stays a plain basic calculator.
+  Switching to this mode silences any playing song.
 - Songs can be **searched, favorited and imported** (a lyrics `.json` plus an
   optional matching `.mp3`). The library also shows recently played songs and
   resume positions (`=` resumes where a song was left).
@@ -60,7 +61,7 @@ lib/
     settings_service.dart  # typed shared_preferences access
     song_repository.dart   # bundled assets + imported songs on disk
   screens/                 # calculator screen, settings and song picker sheets
-  widgets/                 # display, keypad, scientific row
+  widgets/                 # display, keypad (basic + landscape scientific columns)
 assets/
   json/                    # per-song lyric timings
   songs/                   # per-song MP3s

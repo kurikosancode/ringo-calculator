@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../widgets/display_area.dart';
 import '../widgets/keypad.dart';
-import '../widgets/scientific_row.dart';
 import 'settings_sheet.dart';
 import 'song_picker_sheet.dart';
 
@@ -12,7 +11,48 @@ class CalculatorScreen extends StatelessWidget {
 
   final AppController controller;
 
-  void _onKey(String key) {
+  static const _functionKeys = {
+    'sin',
+    'cos',
+    'tan',
+    'asin',
+    'acos',
+    'atan',
+    'sqrt',
+    'ln',
+    'log',
+    'abs',
+    'exp',
+    'floor',
+    'ceil',
+    'round',
+  };
+
+  void _handleKey(BuildContext context, String key) {
+    final disguisedPlaying =
+        controller.mode == AppMode.disguised && controller.isPlaying;
+
+    if (_functionKeys.contains(key)) {
+      if (!disguisedPlaying) {
+        controller.insertFunction(key);
+      }
+      return;
+    }
+    switch (key) {
+      case 'pi':
+      case 'e':
+        if (!disguisedPlaying) {
+          controller.insertConstant(key);
+        }
+        return;
+      case 'DEG':
+        controller.toggleDegrees();
+        return;
+      case 'Hist':
+        _showHistory(context);
+        return;
+    }
+
     if (controller.mode == AppMode.disguised) {
       controller.pressDisguisedKey(key);
     } else {
@@ -32,6 +72,32 @@ class CalculatorScreen extends StatelessWidget {
     }
   }
 
+  void _showHistory(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        final history = controller.history;
+        if (history.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('No calculations yet.')),
+          );
+        }
+        return ListView.builder(
+          itemCount: history.length,
+          itemBuilder: (context, index) => ListTile(
+            title: Text(history[index]),
+            onTap: () {
+              controller.reuseHistoryEntry(history[index]);
+              Navigator.pop(context);
+            },
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -39,41 +105,24 @@ class CalculatorScreen extends StatelessWidget {
         child: ListenableBuilder(
           listenable: controller,
           builder: (context, _) {
-            final keypad = Keypad(
-              onKey: _onKey,
-              onLongPressDot: controller.toggleMode,
-              onLongPressC: controller.backspace,
-              onLongPressOpen: () => _onLongPressOpen(context),
-              onLongPressClose: () => _onLongPressClose(context),
-            );
-
             // LayoutBuilder (rather than MediaQuery.orientationOf) so the
-            // layout reliably flips on rotation/resize. Landscape shows the
-            // scientific row in both modes, like official calculators.
+            // layout reliably flips on rotation/resize. The display always
+            // stays on top, full width; landscape just adds the scientific
+            // columns to the keypad below it.
             return LayoutBuilder(
               builder: (context, constraints) {
                 final isLandscape =
                     constraints.maxWidth > constraints.maxHeight;
 
-                if (isLandscape) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        flex: 5,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: DisplayArea(controller: controller),
-                            ),
-                            ScientificRow(controller: controller),
-                          ],
-                        ),
-                      ),
-                      Expanded(flex: 6, child: keypad),
-                    ],
-                  );
-                }
+                final keypad = Keypad(
+                  onKey: (key) => _handleKey(context, key),
+                  onLongPressDot: controller.toggleMode,
+                  onLongPressC: controller.backspace,
+                  onLongPressOpen: () => _onLongPressOpen(context),
+                  onLongPressClose: () => _onLongPressClose(context),
+                  scientific: isLandscape,
+                  degrees: controller.degrees,
+                );
 
                 return Column(
                   children: [
