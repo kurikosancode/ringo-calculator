@@ -73,6 +73,10 @@ update the preview instantly; **Save JSON** writes them back to the file.
   just the gap until the next word. Delays are neighbor-smoothed so the
   typing speed stays steady; if a song still feels early/late overall,
   use the GUI editor's **Shift all** (or re-run with adjusted timings).
+  A small **lead-in** (default 0.08s, `--lead-in` / GUI field) shows each
+  word slightly early, compensating for Whisper timestamps landing on the
+  vowel rather than the consonant onset — set it to 0 to match raw
+  timestamps exactly.
 - Speech VAD is off by default (`--vad` to enable): the Silero voice
   activity detector is trained on speech and rejects sung vocals, which
   silently produces zero words for songs (verified on this repo's clips).

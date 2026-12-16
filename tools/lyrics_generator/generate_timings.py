@@ -193,7 +193,9 @@ def align_reference(words, reference_text, args):
         fragments.append(
             {
                 "lyric": word + (" " if same_line_nexts[idx] else ""),
-                "startTime": round(max(times[idx], 0.0), 3),
+                "startTime": round(
+                    max(0.0, times[idx] - getattr(args, "lead_in", 0.0)), 3
+                ),
                 "charDelay": round(
                     _clamp(delays[idx], args.char_delay_min, args.char_delay_max), 4
                 ),
@@ -276,6 +278,7 @@ def _transcribe_words(model, audio_path, language, vad=False):
 
 
 def _words_to_fragments(words, args):
+    lead_in = getattr(args, "lead_in", 0.0)
     # Decide line breaks first so spaces can be appended correctly.
     new_lines = []
     for i, word in enumerate(words):
@@ -319,7 +322,7 @@ def _words_to_fragments(words, args):
         fragments.append(
             {
                 "lyric": lyric,
-                "startTime": round(word["start"], 3),
+                "startTime": round(max(0.0, word["start"] - lead_in), 3),
                 "charDelay": round(
                     _clamp(delays[i], args.char_delay_min, args.char_delay_max), 4
                 ),
@@ -415,6 +418,7 @@ def main():
     parser.add_argument("--min-newline-gap", type=float, default=0.8)
     parser.add_argument("--char-delay-min", type=float, default=0.03)
     parser.add_argument("--char-delay-max", type=float, default=0.15)
+    parser.add_argument("--lead-in", type=float, default=0.08, help="Seconds to show each word early (Whisper timestamps land on the vowel, after the consonant onset)")
     parser.add_argument("--compare", default=None, help="Manual timing JSON to compare against (single file inputs)")
     parser.add_argument("--vad", action="store_true", help="Enable speech VAD filtering (not recommended for singing: it rejects sung vocals)")
     parser.add_argument("--lyrics", default=None, help="Reference lyric text file: output uses these exact words/lines, timed by aligning to the transcription")

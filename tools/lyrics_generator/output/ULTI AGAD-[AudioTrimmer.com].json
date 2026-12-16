@@ -9,175 +9,175 @@
   {
     "lyric": "eto ",
     "startTime": 0.36,
-    "charDelay": 0.1467,
+    "charDelay": 0.1029,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "tingnan ",
     "startTime": 0.8,
-    "charDelay": 0.0514,
+    "charDelay": 0.0857,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "mo ",
     "startTime": 1.16,
-    "charDelay": 0.15,
+    "charDelay": 0.0886,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "sinagad ",
     "startTime": 1.88,
-    "charDelay": 0.0629,
+    "charDelay": 0.0839,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ko ",
     "startTime": 2.32,
-    "charDelay": 0.09,
+    "charDelay": 0.0807,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ulti ",
     "startTime": 2.64,
-    "charDelay": 0.08,
+    "charDelay": 0.0913,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "agad",
     "startTime": 2.96,
-    "charDelay": 0.115,
+    "charDelay": 0.1075,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ooh ",
     "startTime": 3.57,
-    "charDelay": 0.15,
+    "charDelay": 0.103,
     "newLine": true,
     "color": "black"
   },
   {
     "lyric": "kinagat ",
     "startTime": 4.18,
-    "charDelay": 0.0571,
+    "charDelay": 0.0698,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "yung ",
     "startTime": 4.58,
-    "charDelay": 0.045,
+    "charDelay": 0.0543,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "flow ",
     "startTime": 4.76,
-    "charDelay": 0.07,
+    "charDelay": 0.0648,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "sinagad ",
     "startTime": 5.44,
-    "charDelay": 0.0743,
+    "charDelay": 0.0721,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ko ",
     "startTime": 5.96,
-    "charDelay": 0.07,
+    "charDelay": 0.0711,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ulti ",
     "startTime": 6.24,
-    "charDelay": 0.07,
+    "charDelay": 0.0825,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "agad",
     "startTime": 6.52,
-    "charDelay": 0.13,
+    "charDelay": 0.0925,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "nung ",
     "startTime": 7.04,
-    "charDelay": 0.06,
+    "charDelay": 0.0767,
     "newLine": true,
     "color": "black"
   },
   {
     "lyric": "ako ",
     "startTime": 7.28,
-    "charDelay": 0.0667,
+    "charDelay": 0.0657,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "dumating ",
     "startTime": 7.836,
-    "charDelay": 0.0695,
+    "charDelay": 0.0746,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "dating ",
     "startTime": 8.392,
-    "charDelay": 0.0927,
+    "charDelay": 0.0869,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "dating",
     "startTime": 8.948,
-    "charDelay": 0.0927,
+    "charDelay": 0.0894,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "nawalan ",
     "startTime": 9.504,
-    "charDelay": 0.0794,
+    "charDelay": 0.0929,
     "newLine": true,
     "color": "black"
   },
   {
     "lyric": "na ",
     "startTime": 10.06,
-    "charDelay": 0.13,
+    "charDelay": 0.1099,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "sila ",
     "startTime": 10.32,
-    "charDelay": 0.15,
+    "charDelay": 0.12,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "ng ",
     "startTime": 10.92,
-    "charDelay": 0.15,
+    "charDelay": 0.115,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "dating ",
     "startTime": 11.52,
-    "charDelay": 0.1,
+    "charDelay": 0.105,
     "newLine": false,
     "color": "black"
   },
@@ -191,21 +191,21 @@
   {
     "lyric": "dating",
     "startTime": 12.72,
-    "charDelay": 0.1,
+    "charDelay": 0.0907,
     "newLine": false,
     "color": "black"
   },
   {
     "lyric": "kabagot ",
     "startTime": 13.32,
-    "charDelay": 0.0629,
+    "charDelay": 0.0864,
     "newLine": true,
     "color": "black"
   },
   {
     "lyric": "na",
     "startTime": 13.76,
-    "charDelay": 0.15,
+    "charDelay": 0.101,
     "newLine": false,
     "color": "black"
   }

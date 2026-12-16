@@ -154,6 +154,13 @@ class GeneratorApp(tk.Tk):
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(header, textvariable=self.status_var, style="Hint.TLabel").pack(side="right")
 
+        # Log is a fixed-height bar docked at the bottom of the window so it
+        # can never be squeezed off-screen by the expanding panes above it.
+        log_frame = ttk.LabelFrame(root, text="Log", style="Section.TLabelframe")
+        log_frame.pack(side="bottom", fill="x", pady=(6, 0))
+        self.log_text = tk.Text(log_frame, height=7, wrap="word", state="disabled")
+        self.log_text.pack(fill="x", padx=8, pady=6)
+
         paned = ttk.PanedWindow(root, orient="horizontal")
         paned.pack(fill="both", expand=True)
 
@@ -219,6 +226,15 @@ class GeneratorApp(tk.Tk):
             grid, textvariable=self.device_var, state="readonly", width=12,
             values=["cpu", "cuda"],
         ).grid(row=1, column=1, sticky="w", padx=(0, 18), pady=(6, 0))
+        ttk.Label(grid, text="Lead-in (s)").grid(row=2, column=0, sticky="w", padx=(0, 6), pady=(6, 0))
+        self.lead_in_var = tk.StringVar(value="0.08")
+        ttk.Entry(grid, textvariable=self.lead_in_var, width=12).grid(
+            row=2, column=1, sticky="w", padx=(0, 18), pady=(6, 0)
+        )
+        ttk.Label(
+            grid, text="(show words this much earlier — Whisper timestamps land on the vowel)",
+            style="Hint.TLabel",
+        ).grid(row=2, column=2, columnspan=3, sticky="w", pady=(6, 0))
 
         ref = section(left, "Lyrics text — optional reference (exact wording, timed by alignment)")
         self.use_reference_var = tk.BooleanVar(value=False)
@@ -302,7 +318,7 @@ class GeneratorApp(tk.Tk):
         self.editor_tree = ttk.Treeview(
             tree_frame,
             columns=("num", "lyric", "start", "delay", "newline", "color"),
-            show="headings", selectmode="browse", height=12,
+            show="headings", selectmode="browse", height=10,
         )
         headings = {
             "num": ("#", 34),
@@ -369,11 +385,6 @@ class GeneratorApp(tk.Tk):
             text="Use Shift if everything feels early/late; Smooth if typing speed jumps around.",
             style="Hint.TLabel",
         ).pack(side="left", padx=8)
-
-        log_frame = section(right, "Log")
-        log_frame.pack(fill="x", pady=(5, 0))
-        self.log_text = tk.Text(log_frame, height=9, wrap="word", state="disabled")
-        self.log_text.pack(fill="x", padx=8, pady=6)
 
         self._log("Ready. Add MP3 files, optionally paste/fetch lyric text, then Generate.")
 
@@ -901,10 +912,16 @@ class GeneratorApp(tk.Tk):
         use_reference = (
             self.use_reference_var.get() and bool(reference_text.strip())
         )
+        try:
+            lead_in = float(self.lead_in_var.get().replace(",", "."))
+        except ValueError:
+            lead_in = 0.08
+            self._log("Lead-in wasn't a number — using 0.08s.")
         opts = {
             "model": self.model_var.get(),
             "device": self.device_var.get(),
             "language": self.language_var.get().strip() or None,
+            "lead_in": lead_in,
             "use_reference": use_reference,
             "reference_text": reference_text if use_reference else None,
             "title": self.title_var.get().strip(),
@@ -930,7 +947,10 @@ class GeneratorApp(tk.Tk):
             log(f"Loading model '{opts['model']}' on {opts['device']} ({compute})...")
             model = _load_model(opts["model"], opts["device"], compute)
             timing_args = types.SimpleNamespace(
-                min_newline_gap=0.8, char_delay_min=0.04, char_delay_max=0.12
+                min_newline_gap=0.8,
+                char_delay_min=0.04,
+                char_delay_max=0.12,
+                lead_in=opts.get("lead_in", 0.0),
             )
             output_dir = Path(opts["output_dir"])
             output_dir.mkdir(parents=True, exist_ok=True)
