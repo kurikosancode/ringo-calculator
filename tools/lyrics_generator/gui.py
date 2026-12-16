@@ -109,6 +109,8 @@ class GeneratorApp(tk.Tk):
         self._preview_audio_loaded = None
         self._preview_audio_paused = False
         self._preview_audio_playing = False
+        self._preview_scrubbing = False
+        self._preview_needs_seek = False
         self._edit_fragments = []
         self._edit_source_path = None
         self._edit_index = None
@@ -306,7 +308,8 @@ class GeneratorApp(tk.Tk):
             command=lambda _v: self._update_preview(),
         )
         self.preview_scale.pack(side="left", fill="x", expand=True, padx=6)
-        self.preview_scale.bind("<ButtonRelease-1>", lambda _e: self._seek_preview_audio())
+        self.preview_scale.bind("<ButtonPress-1>", lambda _e: self._on_scrub_start())
+        self.preview_scale.bind("<ButtonRelease-1>", lambda _e: self._on_scrub_end())
         self.preview_time_var = tk.StringVar(value="0.0s / 0.0s")
         ttk.Label(controls, textvariable=self.preview_time_var).pack(side="left", padx=4)
         ttk.Button(controls, text="Load JSON...", command=self._load_preview_file).pack(side="left", padx=(4, 0))
@@ -542,6 +545,7 @@ class GeneratorApp(tk.Tk):
         self._preview_audio_loaded = None
         self._preview_audio_paused = False
         self._preview_audio_playing = False
+        self._preview_needs_seek = False
 
     def _load_preview(self, fragments, audio_path=None):
         self._stop_preview_playback()
@@ -605,12 +609,15 @@ class GeneratorApp(tk.Tk):
                 pygame.mixer.music.load(self._preview_audio_path)
                 self._preview_audio_loaded = self._preview_audio_path
                 pygame.mixer.music.play(start=max(position, 0.0))
+            elif self._preview_needs_seek:
+                pygame.mixer.music.play(start=max(position, 0.0))
             elif self._preview_audio_paused:
                 pygame.mixer.music.unpause()
             elif not self._preview_audio_playing:
                 pygame.mixer.music.play(start=max(position, 0.0))
             self._preview_audio_paused = False
             self._preview_audio_playing = True
+            self._preview_needs_seek = False
         except Exception as error:
             self._log(f"Could not play preview audio: {error}")
 
@@ -623,17 +630,35 @@ class GeneratorApp(tk.Tk):
             self._preview_audio_paused = True
             self._preview_audio_playing = False
 
-    def _seek_preview_audio(self):
-        # Fires when the slider is released after a drag.
-        if not self._preview_audio_playing or self._pygame is None:
+    def _on_scrub_start(self):
+        # While dragging, the playback tick must not advance the position —
+        # otherwise it fights the drag and snaps the slider back.
+        self._preview_scrubbing = True
+
+    def _on_scrub_end(self):
+        self._preview_scrubbing = False
+        self._update_preview()
+        position = max(float(self.preview_scale_var.get()), 0.0)
+        if self._pygame is None or not self._preview_audio_path:
             return
         try:
-            self._pygame.mixer.music.play(
-                start=max(float(self.preview_scale_var.get()), 0.0)
-            )
-            self._preview_audio_paused = False
+            if self._preview_audio_playing:
+                # Restart playback at the scrubbed position (one clean seek
+                # on release, instead of touching audio during the drag).
+                self._pygame.mixer.music.play(start=position)
+                self._preview_audio_paused = False
+                self._preview_needs_seek = False
+            elif self._preview_audio_loaded == self._preview_audio_path:
+                # Paused: move the playback head now (play + immediate
+                # pause) so resume continues from the scrubbed spot.
+                self._pygame.mixer.music.play(start=position)
+                self._pygame.mixer.music.pause()
+                self._preview_audio_paused = True
+                self._preview_needs_seek = False
+            else:
+                self._preview_needs_seek = True
         except Exception:
-            pass
+            self._preview_needs_seek = True
 
     def _toggle_preview_play(self):
         if self._preview_playing:
@@ -655,6 +680,7 @@ class GeneratorApp(tk.Tk):
 
     def _stop_preview_playback(self, pause_audio=False):
         self._preview_playing = False
+        self._preview_scrubbing = False
         if self._preview_after is not None:
             try:
                 self.after_cancel(self._preview_after)
@@ -669,6 +695,10 @@ class GeneratorApp(tk.Tk):
 
     def _preview_tick(self):
         if not self._preview_playing:
+            return
+        if self._preview_scrubbing:
+            # Hold position while the user drags; resume advancing on release.
+            self._preview_after = self.after(50, self._preview_tick)
             return
         position = float(self.preview_scale_var.get()) + 0.05
         if position >= self._preview_duration:
