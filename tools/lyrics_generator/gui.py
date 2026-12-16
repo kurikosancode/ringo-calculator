@@ -234,7 +234,7 @@ class GeneratorApp(tk.Tk):
         ttk.Button(row, text="Browse...", command=self._browse_library).pack(side="left")
 
         self.generate_button = ttk.Button(
-            self, text="Generate timings", style="Accent.TButton", command=self._on_generate
+            root, text="Generate timings", style="Accent.TButton", command=self._on_generate
         )
         self.generate_button.pack(fill="x", padx=12, pady=(8, 2))
 
