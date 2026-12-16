@@ -113,45 +113,56 @@ def align_reference(words, reference_text, args):
     for block in matcher.get_matching_blocks():
         for offset in range(block.size):
             if ref_keys[block.a + offset]:
-                anchors[block.a + offset] = words[block.b + offset]["start"]
+                matched = words[block.b + offset]
+                anchors[block.a + offset] = (matched["start"], matched["end"])
 
     anchor_indexes = sorted(anchors)
     spacings = []
     for a, b in zip(anchor_indexes, anchor_indexes[1:]):
         if b > a:
-            spacings.append((anchors[b] - anchors[a]) / (b - a))
+            spacings.append((anchors[b][0] - anchors[a][0]) / (b - a))
     avg_spacing = statistics.median(spacings) if spacings else 0.35
 
     times = []
     for i in range(len(flat)):
         if i in anchors:
-            times.append(anchors[i])
+            times.append(anchors[i][0])
             continue
         pos = bisect.bisect_left(anchor_indexes, i)
         prev_i = anchor_indexes[pos - 1] if pos > 0 else None
         next_i = anchor_indexes[pos] if pos < len(anchor_indexes) else None
         if prev_i is not None and next_i is not None:
             frac = (i - prev_i) / (next_i - prev_i)
-            times.append(anchors[prev_i] + frac * (anchors[next_i] - anchors[prev_i]))
+            times.append(anchors[prev_i][0] + frac * (anchors[next_i][0] - anchors[prev_i][0]))
         elif next_i is not None:
-            times.append(max(0.0, anchors[next_i] - (next_i - i) * avg_spacing))
+            times.append(max(0.0, anchors[next_i][0] - (next_i - i) * avg_spacing))
         elif prev_i is not None:
-            times.append(anchors[prev_i] + (i - prev_i) * avg_spacing)
+            times.append(anchors[prev_i][0] + (i - prev_i) * avg_spacing)
         else:
             times.append(i * avg_spacing)
 
     fragments = []
     for idx, (line_index, word_index, word) in enumerate(flat):
         if idx + 1 < len(flat):
-            available = times[idx + 1] - times[idx]
+            gap = times[idx + 1] - times[idx]
             same_line_next = flat[idx + 1][0] == line_index
         else:
-            available = avg_spacing
+            gap = 0
             same_line_next = False
-        if available <= 0:
-            available = avg_spacing
+        # Duration-aware like _words_to_fragments: matched words know how
+        # long they are sung; cap the span at the next word's start.
+        span = gap
+        anchor = anchors.get(idx)
+        if anchor is not None:
+            duration = anchor[1] - anchor[0]
+            if duration > 0 and gap > 0:
+                span = min(duration, gap)
+            elif duration > 0:
+                span = duration
+        if span <= 0:
+            span = avg_spacing
         delay = _clamp(
-            available / max(len(word), 1),
+            span / max(len(word), 1),
             args.char_delay_min,
             args.char_delay_max,
         )
@@ -250,13 +261,20 @@ def _words_to_fragments(words, args):
 
     fragments = []
     for i, word in enumerate(words):
+        # Char delay is based on how long the word is actually sung
+        # (end - start), capped so typing finishes by the next word.
+        duration = word["end"] - word["start"]
         if i + 1 < len(words):
-            available = words[i + 1]["start"] - word["start"]
-            if available <= 0:
-                available = max(word["end"] - word["start"], 0.01)
+            gap = words[i + 1]["start"] - word["start"]
+            if duration > 0 and gap > 0:
+                available = min(duration, gap)
+            elif gap > 0:
+                available = gap
+            else:
+                available = max(duration, 0.01)
             same_line_next = not new_lines[i + 1]
         else:
-            available = max(word["end"] - word["start"], 0.01)
+            available = max(duration, 0.01)
             same_line_next = False
 
         delay = _clamp(

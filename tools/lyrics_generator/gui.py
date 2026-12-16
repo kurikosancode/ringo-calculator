@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Desktop GUI for the Ringo lyrics generator.
 
-Pick MP3(s), optionally paste/load/fetch lyric text (editable — delete
-lines that aren't in your clip), hit Generate — timing JSON lands in the
-output folder, optionally published straight into the cloud library
-folder. The preview pane shows exactly how the generated line will type
-out in the calculator display, with the actual song audio playing in sync;
-scrub or pause it like a media player before you commit.
+Left pane: pick MP3(s), optionally paste/load/fetch lyric text (editable —
+delete lines that aren't in your clip), generate timing JSON, optionally
+publish into the cloud library folder.
+
+Right pane: calculator preview (plays the song with the display typing in
+sync; scrub or pause like a media player) and a fragment editor — select
+any generated fragment to change its text, start time, per-character
+delay, new-line flag or color, then Save JSON.
 
 Run via the desktop shortcut / .bat, or:  python gui.py
 """
@@ -50,6 +52,8 @@ _COLOR_HEX = {
     "white": "#757575",  # preview background is light; keep it visible
 }
 
+_COLOR_CHOICES = list(_COLOR_HEX.keys())
+
 
 def preview_frame_at(fragments, position):
     """Mirror of the app's lyrics engine: the display text at `position`
@@ -90,8 +94,8 @@ class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Ringo Lyrics Generator")
-        self.geometry("820x740")
-        self.minsize(720, 640)
+        self.geometry("980x680")
+        self.minsize(760, 560)
         self.files = []
         self._queue = queue.Queue()
         self._running = False
@@ -104,6 +108,9 @@ class GeneratorApp(tk.Tk):
         self._preview_audio_loaded = None
         self._preview_audio_paused = False
         self._preview_audio_playing = False
+        self._edit_fragments = []
+        self._edit_source_path = None
+        self._edit_index = None
         self._setup_styles()
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -112,29 +119,22 @@ class GeneratorApp(tk.Tk):
     # ---------- styles ----------
     def _setup_styles(self):
         style = ttk.Style(self)
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
+        for theme in ("vista", "clam"):
+            try:
+                style.theme_use(theme)
+                break
+            except Exception:
+                continue
         style.configure("Section.TLabelframe.Label", font=("Segoe UI", 10, "bold"))
-        style.configure("Title.TLabel", font=("Segoe UI", 16, "bold"))
-        style.configure("Hint.TLabel", foreground="#666666", font=("Segoe UI", 9))
-        style.configure(
-            "Accent.TButton",
-            font=("Segoe UI", 11, "bold"),
-            padding=(18, 8),
-            background="#1976d2",
-            foreground="white",
-        )
-        style.map(
-            "Accent.TButton",
-            background=[("active", "#1565c0"), ("disabled", "#9e9e9e")],
-            foreground=[("disabled", "#eeeeee")],
-        )
+        style.configure("Title.TLabel", font=("Segoe UI", 16, "bold"), foreground="#263238")
+        style.configure("Hint.TLabel", foreground="#757575", font=("Segoe UI", 9))
+        style.configure("Accent.TButton", font=("Segoe UI", 11, "bold"), padding=(14, 7))
+        style.configure("Treeview", rowheight=23, font=("Segoe UI", 9))
+        style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
 
     # ---------- UI ----------
     def _build_ui(self):
-        root = ttk.Frame(self, padding=12)
+        root = ttk.Frame(self, padding=10)
         root.pack(fill="both", expand=True)
 
         header = ttk.Frame(root)
@@ -143,8 +143,27 @@ class GeneratorApp(tk.Tk):
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(header, textvariable=self.status_var, style="Hint.TLabel").pack(side="right")
 
-        def section(title):
-            frame = ttk.LabelFrame(root, text=title, style="Section.TLabelframe")
+        paned = ttk.PanedWindow(root, orient="horizontal")
+        paned.pack(fill="both", expand=True)
+
+        # --- Left pane: scrollable column with all controls ---
+        left_holder = tk.Frame(paned, highlightthickness=0)
+        paned.add(left_holder, weight=3)
+        canvas = tk.Canvas(left_holder, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(left_holder, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        left = ttk.Frame(canvas, padding=(0, 0, 8, 0))
+        window_id = canvas.create_window((0, 0), window=left, anchor="nw")
+        left.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(window_id, width=e.width))
+        canvas.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", self._on_left_wheel))
+        canvas.bind("<Leave>", lambda _e: canvas.unbind_all("<MouseWheel>"))
+        self._left_canvas = canvas
+
+        def section(parent, title):
+            frame = ttk.LabelFrame(parent, text=title, style="Section.TLabelframe")
             frame.pack(fill="x", pady=5)
             return frame
 
@@ -155,8 +174,7 @@ class GeneratorApp(tk.Tk):
             ttk.Button(row, text="Browse...", command=command).pack(side="left", padx=(6, 0))
             return row
 
-        # Songs + output
-        files_frame = section("Songs (MP3 / WAV)")
+        files_frame = section(left, "Songs (MP3 / WAV)")
         body = ttk.Frame(files_frame)
         body.pack(fill="x", padx=8, pady=4)
         self.file_list = tk.Listbox(body, height=4, exportselection=False)
@@ -171,8 +189,7 @@ class GeneratorApp(tk.Tk):
         self.output_var = tk.StringVar(value=str(SCRIPT_DIR / "output"))
         path_row(files_frame, self.output_var, self._browse_output)
 
-        # Transcription options in one tidy grid row
-        opts = section("Transcription")
+        opts = section(left, "Transcription")
         grid = ttk.Frame(opts)
         grid.pack(fill="x", padx=8, pady=6)
         ttk.Label(grid, text="Model").grid(row=0, column=0, sticky="w", padx=(0, 6))
@@ -192,8 +209,7 @@ class GeneratorApp(tk.Tk):
             values=["cpu", "cuda"],
         ).grid(row=1, column=1, sticky="w", padx=(0, 18), pady=(6, 0))
 
-        # Reference lyrics
-        ref = section("Lyrics text — optional reference (exact wording, timed by alignment)")
+        ref = section(left, "Lyrics text — optional reference (exact wording, timed by alignment)")
         self.use_reference_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             ref,
@@ -203,15 +219,15 @@ class GeneratorApp(tk.Tk):
         self.lyrics_text = tk.Text(ref, height=6, wrap="word", font=("Consolas", 10))
         self.lyrics_text.pack(fill="x", padx=8, pady=2)
         ref_buttons = ttk.Frame(ref)
-        ref_buttons.pack(fill="x", padx=8, pady=(2, 6))
+        ref_buttons.pack(fill="x", padx=8, pady=(2, 2))
         ttk.Button(ref_buttons, text="Load .txt...", command=self._load_lyrics_file).pack(side="left", padx=(0, 6))
         ttk.Button(ref_buttons, text="Clear", command=self._clear_lyrics).pack(side="left", padx=2)
         ttk.Label(ref_buttons, text="Fetch from LRCLIB — Title:").pack(side="left", padx=(16, 4))
         self.title_var = tk.StringVar()
-        ttk.Entry(ref_buttons, textvariable=self.title_var, width=20).pack(side="left", padx=2)
+        ttk.Entry(ref_buttons, textvariable=self.title_var, width=18).pack(side="left", padx=2)
         ttk.Label(ref_buttons, text="Artist:").pack(side="left", padx=(8, 4))
         self.artist_var = tk.StringVar()
-        ttk.Entry(ref_buttons, textvariable=self.artist_var, width=16).pack(side="left", padx=2)
+        ttk.Entry(ref_buttons, textvariable=self.artist_var, width=14).pack(side="left", padx=2)
         ttk.Button(ref_buttons, text="Fetch", command=self._fetch_into_box).pack(side="left", padx=6)
         ttk.Label(
             ref,
@@ -219,8 +235,7 @@ class GeneratorApp(tk.Tk):
             style="Hint.TLabel",
         ).pack(anchor="w", padx=8, pady=(0, 6))
 
-        # Publish
-        pub = section("Cloud library")
+        pub = section(left, "Cloud library")
         self.publish_var = tk.BooleanVar(value=False)
         row = ttk.Frame(pub)
         row.pack(fill="x", padx=8, pady=4)
@@ -234,20 +249,23 @@ class GeneratorApp(tk.Tk):
         ttk.Button(row, text="Browse...", command=self._browse_library).pack(side="left")
 
         self.generate_button = ttk.Button(
-            root, text="Generate timings", style="Accent.TButton", command=self._on_generate
+            left, text="Generate timings", style="Accent.TButton", command=self._on_generate
         )
-        self.generate_button.pack(fill="x", padx=12, pady=(8, 2))
+        self.generate_button.pack(fill="x", pady=(8, 2))
 
-        # Preview
-        preview = section("Calculator preview — plays the song with the display typing in sync")
+        # --- Right pane: preview, editor, log ---
+        right = ttk.Frame(paned, padding=(10, 0, 0, 0))
+        paned.add(right, weight=2)
+
+        preview = section(right, "Calculator preview — song audio + display typing in sync")
         screen = tk.Frame(preview, bg="#fafafa", relief="sunken", borderwidth=2)
         screen.pack(fill="x", padx=8, pady=(6, 2))
         self.preview_label = tk.Label(
             screen, text="Generate timings (or load a JSON) to preview",
-            anchor="e", justify="right", wraplength=720,
-            bg="#fafafa", fg="#212121", font=("Segoe UI", 20, "bold"), height=2,
+            anchor="e", justify="right", wraplength=460,
+            bg="#fafafa", fg="#212121", font=("Segoe UI", 18, "bold"), height=2,
         )
-        self.preview_label.pack(fill="x", padx=12, pady=10)
+        self.preview_label.pack(fill="x", padx=10, pady=8)
         controls = ttk.Frame(preview)
         controls.pack(fill="x", padx=8, pady=(0, 6))
         self.preview_play_button = ttk.Button(
@@ -266,12 +284,77 @@ class GeneratorApp(tk.Tk):
         ttk.Label(controls, textvariable=self.preview_time_var).pack(side="left", padx=4)
         ttk.Button(controls, text="Load JSON...", command=self._load_preview_file).pack(side="left", padx=(4, 0))
 
-        log_frame = section("Log")
-        log_frame.pack(fill="both", expand=True, pady=(5, 0))
-        self.log_text = tk.Text(log_frame, height=7, wrap="word", state="disabled")
-        self.log_text.pack(fill="both", expand=True, padx=8, pady=6)
+        editor = section(right, "Timing editor — select a fragment, change it, Apply, then Save JSON")
+        editor.pack(fill="both", expand=True)
+        tree_frame = ttk.Frame(editor)
+        tree_frame.pack(fill="both", expand=True, padx=8, pady=(6, 4))
+        self.editor_tree = ttk.Treeview(
+            tree_frame,
+            columns=("num", "lyric", "start", "delay", "newline", "color"),
+            show="headings", selectmode="browse",
+        )
+        headings = {
+            "num": ("#", 34),
+            "lyric": ("Lyric", 200),
+            "start": ("Start (s)", 70),
+            "delay": ("Char delay", 76),
+            "newline": ("New line", 62),
+            "color": ("Color", 70),
+        }
+        for column, (title, width) in headings.items():
+            self.editor_tree.heading(column, text=title)
+            self.editor_tree.column(
+                column, width=width,
+                anchor="center" if column != "lyric" else "w",
+                stretch=(column == "lyric"),
+            )
+        tree_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.editor_tree.yview)
+        self.editor_tree.configure(yscrollcommand=tree_scroll.set)
+        self.editor_tree.pack(side="left", fill="both", expand=True)
+        tree_scroll.pack(side="right", fill="y")
+        self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
+
+        fields = ttk.Frame(editor)
+        fields.pack(fill="x", padx=8, pady=2)
+        ttk.Label(fields, text="Lyric:").grid(row=0, column=0, sticky="e", padx=(0, 4))
+        self.f_lyric_var = tk.StringVar()
+        ttk.Entry(fields, textvariable=self.f_lyric_var, width=30).grid(row=0, column=1, sticky="w", padx=(0, 10))
+        ttk.Label(fields, text="Start (s):").grid(row=0, column=2, sticky="e", padx=(0, 4))
+        self.f_start_var = tk.StringVar()
+        ttk.Entry(fields, textvariable=self.f_start_var, width=10).grid(row=0, column=3, sticky="w", padx=(0, 4))
+        ttk.Button(fields, text="-0.1s", width=6, command=lambda: self._nudge_start(-0.1)).grid(row=0, column=4, padx=1)
+        ttk.Button(fields, text="+0.1s", width=6, command=lambda: self._nudge_start(0.1)).grid(row=0, column=5, padx=1)
+        ttk.Label(fields, text="Delay:").grid(row=1, column=0, sticky="e", padx=(0, 4), pady=(6, 0))
+        self.f_delay_var = tk.StringVar()
+        ttk.Entry(fields, textvariable=self.f_delay_var, width=10).grid(row=1, column=1, sticky="w", pady=(6, 0))
+        self.f_newline_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            fields, text="Starts new line", variable=self.f_newline_var
+        ).grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(fields, text="Color:").grid(row=1, column=4, sticky="e", padx=(0, 4), pady=(6, 0))
+        self.f_color_var = tk.StringVar(value="black")
+        ttk.Combobox(
+            fields, textvariable=self.f_color_var, state="readonly", width=11,
+            values=_COLOR_CHOICES,
+        ).grid(row=1, column=5, sticky="w", pady=(6, 0))
+
+        edit_buttons = ttk.Frame(editor)
+        edit_buttons.pack(fill="x", padx=8, pady=(4, 6))
+        ttk.Button(edit_buttons, text="Apply edit", style="Accent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 6))
+        ttk.Button(edit_buttons, text="Add fragment", command=self._add_fragment).pack(side="left", padx=3)
+        ttk.Button(edit_buttons, text="Delete", command=self._delete_fragment).pack(side="left", padx=3)
+        ttk.Button(edit_buttons, text="Sort by time", command=self._sort_fragments).pack(side="left", padx=3)
+        ttk.Button(edit_buttons, text="Save JSON", command=self._save_editor_json).pack(side="right", padx=3)
+
+        log_frame = section(right, "Log")
+        log_frame.pack(fill="x", pady=(5, 0))
+        self.log_text = tk.Text(log_frame, height=6, wrap="word", state="disabled")
+        self.log_text.pack(fill="x", padx=8, pady=6)
 
         self._log("Ready. Add MP3 files, optionally paste/fetch lyric text, then Generate.")
+
+    def _on_left_wheel(self, event):
+        self._left_canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     # ---------- helpers ----------
     def _log(self, message):
@@ -287,8 +370,9 @@ class GeneratorApp(tk.Tk):
                 if kind == "log":
                     self._log(payload)
                 elif kind == "preview":
-                    fragments, audio_path = payload
+                    fragments, audio_path, out_path = payload
                     self._load_preview(fragments, audio_path)
+                    self._load_editor(fragments, out_path)
                 elif kind == "fetched":
                     self._set_lyrics_text(payload)
                     self.use_reference_var.set(True)
@@ -296,7 +380,7 @@ class GeneratorApp(tk.Tk):
                 elif kind == "done":
                     self._running = False
                     self.generate_button.config(state="normal")
-                    self.status_var.set("Done. Scrub the preview to check the display.")
+                    self.status_var.set("Done. Scrub the preview or edit fragments on the right.")
                 elif kind == "error":
                     self._running = False
                     self.generate_button.config(state="normal")
@@ -440,7 +524,7 @@ class GeneratorApp(tk.Tk):
 
     def _load_preview_file(self):
         picked = filedialog.askopenfilename(
-            title="Timing JSON to preview",
+            title="Timing JSON to preview/edit",
             initialdir=str(SCRIPT_DIR / "output"),
             filetypes=[("Timing JSON", "*.json"), ("All files", "*.*")],
         )
@@ -464,6 +548,7 @@ class GeneratorApp(tk.Tk):
                 audio_path = candidate
                 break
         self._load_preview(fragments, audio_path)
+        self._load_editor(fragments, str(path))
 
     def _update_preview(self):
         position = float(self.preview_scale_var.get())
@@ -560,6 +645,193 @@ class GeneratorApp(tk.Tk):
         self._update_preview()
         self._preview_after = self.after(50, self._preview_tick)
 
+    # ---------- fragment editor ----------
+    def _load_editor(self, fragments, source_path=None):
+        self._edit_fragments = [dict(f) for f in (fragments or [])]
+        self._edit_source_path = source_path
+        self._edit_index = None
+        self._populate_editor()
+        self._clear_editor_fields()
+
+    def _populate_editor(self):
+        for item in self.editor_tree.get_children():
+            self.editor_tree.delete(item)
+        for i, frag in enumerate(self._edit_fragments):
+            self.editor_tree.insert(
+                "",
+                "end",
+                iid=str(i),
+                values=(
+                    i + 1,
+                    frag.get("lyric", ""),
+                    f"{float(frag.get('startTime', 0)):.2f}",
+                    f"{float(frag.get('charDelay', 0.07)):.3f}",
+                    "✓" if frag.get("newLine") else "",
+                    frag.get("color", "black"),
+                ),
+            )
+        if self._edit_index is not None and 0 <= self._edit_index < len(
+            self._edit_fragments
+        ):
+            self.editor_tree.selection_set(str(self._edit_index))
+            self.editor_tree.see(str(self._edit_index))
+
+    def _clear_editor_fields(self):
+        self.f_lyric_var.set("")
+        self.f_start_var.set("")
+        self.f_delay_var.set("")
+        self.f_newline_var.set(False)
+        self.f_color_var.set("black")
+
+    def _selected_index(self):
+        selection = self.editor_tree.selection()
+        if not selection:
+            return self._edit_index
+        try:
+            return int(selection[0])
+        except ValueError:
+            return self._edit_index
+
+    def _on_editor_select(self, _event=None):
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            return
+        self._edit_index = index
+        frag = self._edit_fragments[index]
+        self.f_lyric_var.set(frag.get("lyric", ""))
+        self.f_start_var.set(f"{float(frag.get('startTime', 0)):.2f}")
+        self.f_delay_var.set(f"{float(frag.get('charDelay', 0.07)):.3f}")
+        self.f_newline_var.set(bool(frag.get("newLine")))
+        color = frag.get("color", "black")
+        self.f_color_var.set(color if color in _COLOR_CHOICES else "black")
+
+    def _parse_field_float(self, value, label):
+        try:
+            return float(value.replace(",", "."))
+        except (ValueError, AttributeError):
+            messagebox.showwarning("Editor", f"Enter a valid number for {label}.")
+            return None
+
+    def _nudge_start(self, delta):
+        current = self._parse_field_float(self.f_start_var.get(), "start time")
+        if current is None:
+            return
+        self.f_start_var.set(f"{max(0.0, current + delta):.2f}")
+
+    def _apply_editor_edit(self):
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            messagebox.showwarning("Editor", "Select a fragment row first.")
+            return
+        lyric = self.f_lyric_var.get()
+        if not lyric.strip():
+            messagebox.showwarning("Editor", "Lyric text can't be empty.")
+            return
+        start = self._parse_field_float(self.f_start_var.get(), "start time")
+        delay = self._parse_field_float(self.f_delay_var.get(), "char delay")
+        if start is None or delay is None:
+            return
+        if start < 0 or delay <= 0:
+            messagebox.showwarning(
+                "Editor", "Start must be ≥ 0 and char delay must be > 0."
+            )
+            return
+        frag = dict(self._edit_fragments[index])
+        frag.update(
+            {
+                "lyric": lyric,
+                "startTime": round(start, 3),
+                "charDelay": round(delay, 4),
+                "newLine": bool(self.f_newline_var.get()),
+                "color": self.f_color_var.get(),
+            }
+        )
+        self._edit_fragments[index] = frag
+        self._edit_index = index
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._log(f"Fragment {index + 1} updated (Apply — remember Save JSON).")
+
+    def _add_fragment(self):
+        lyric = self.f_lyric_var.get() or "word "
+        start = self._parse_field_float(self.f_start_var.get(), "start time")
+        if start is None:
+            start = (
+                float(self._edit_fragments[-1].get("startTime", 0)) + 0.3
+                if self._edit_fragments
+                else 0.0
+            )
+        delay = self._parse_field_float(self.f_delay_var.get(), "char delay")
+        if delay is None or delay <= 0:
+            delay = 0.07
+        base = self._selected_index()
+        insert_at = len(self._edit_fragments) if base is None else base + 1
+        self._edit_fragments.insert(
+            insert_at,
+            {
+                "lyric": lyric,
+                "startTime": round(max(start, 0.0), 3),
+                "charDelay": round(delay, 4),
+                "newLine": bool(self.f_newline_var.get()),
+                "color": self.f_color_var.get(),
+            },
+        )
+        self._edit_index = insert_at
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+
+    def _delete_fragment(self):
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            messagebox.showwarning("Editor", "Select a fragment row first.")
+            return
+        del self._edit_fragments[index]
+        self._edit_index = None
+        self._clear_editor_fields()
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+
+    def _sort_fragments(self):
+        self._edit_fragments.sort(key=lambda f: float(f.get("startTime", 0)))
+        self._edit_index = None
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._log("Fragments sorted by start time.")
+
+    def _refresh_preview_from_edit(self):
+        self._preview_fragments = self._edit_fragments
+        self._preview_duration = _preview_duration(self._edit_fragments)
+        self.preview_scale.config(to=max(self._preview_duration, 1.0))
+        if float(self.preview_scale_var.get()) > self._preview_duration:
+            self.preview_scale_var.set(self._preview_duration)
+        self._update_preview()
+
+    def _save_editor_json(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to save.")
+            return
+        path = self._edit_source_path
+        if not path:
+            path = filedialog.asksaveasfilename(
+                title="Save timing JSON",
+                initialdir=str(SCRIPT_DIR / "output"),
+                initialfile="timings.json",
+                defaultextension=".json",
+                filetypes=[("Timing JSON", "*.json")],
+            )
+            if not path:
+                return
+        try:
+            Path(path).write_text(
+                json.dumps(self._edit_fragments, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception as error:
+            messagebox.showerror("Editor", f"Could not save: {error}")
+            return
+        self._edit_source_path = path
+        self._log(f"Saved {len(self._edit_fragments)} fragments to {path}")
+
     # ---------- generation ----------
     def _on_generate(self):
         if self._running:
@@ -642,7 +914,9 @@ class GeneratorApp(tk.Tk):
                     f"  -> {out_path} ({len(fragments)} fragments, "
                     f"{info.language} p={info.language_probability:.2f})"
                 )
-                self._queue.put(("preview", (fragments, str(audio_path))))
+                self._queue.put(
+                    ("preview", (fragments, str(audio_path), str(out_path)))
+                )
                 if opts["publish"]:
                     entry = publish_song(
                         Path(opts["library_dir"]), audio_path, fragments, title=title

@@ -51,9 +51,15 @@ it from LRCLIB — the box stays editable, so delete lines that aren't in
 your MP3 clip (e.g. short excerpts) before generating. Tick *Use this text
 as reference* to time your exact words/lines by alignment. An optional
 checkbox also publishes into a cloud library folder (updates its
-`index.json`). After generating, the **calculator preview** at the bottom
-scrub/plays the result exactly as the phone display will type it out —
-load any existing timing JSON there too to check it.
+`index.json`).
+
+The window is two panes: controls on the left (scrollable), and on the
+right a **calculator preview** — plays the song with the display typing in
+sync (scrub/pause like a media player; load any timing JSON there too) —
+plus a **fragment editor**: select any generated fragment to change its
+lyric text, start time, per-character delay, new-line flag or color (with
+±0.1s nudge buttons), add/delete fragments, or sort by time. Changes
+update the preview instantly; **Save JSON** writes them back to the file.
 
 ## Notes
 
@@ -61,7 +67,10 @@ load any existing timing JSON there too to check it.
   copy the JSON into `assets/json/` (rename to match the MP3) or import it
   in the app via the song library import.
 - Colors default to black; tweak lines afterwards with the in-app lyrics
-  editor.
+  editor or the GUI's fragment editor.
+- Per-character delay is based on how long each word is actually sung
+  (Whisper end−start), capped so typing finishes by the next word — not
+  just the gap until the next word.
 - Speech VAD is off by default (`--vad` to enable): the Silero voice
   activity detector is trained on speech and rejects sung vocals, which
   silently produces zero words for songs (verified on this repo's clips).
