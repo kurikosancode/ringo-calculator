@@ -6,12 +6,15 @@ format the app uses (`lyric`, `startTime`, `charDelay`, `newLine`, `color`).
 ## Setup
 
 ```powershell
-pip install faster-whisper
+pip install faster-whisper pygame yt-dlp
 ```
 
 (Python 3.11+. The first run downloads the Whisper model — `small` by
 default, ~500 MB. CPU `int8` works without a GPU; pass `--device cuda
---compute-type float16` to use an NVIDIA card if CUDA libraries are present.)
+--compute-type float16` to use an NVIDIA card if CUDA libraries are present.
+`pygame` powers preview audio; `yt-dlp` powers the GUI's online fetch —
+YouTube downloads also need Node.js installed on PATH for format
+deciphering, otherwise they fail with HTTP 403.)
 
 ## Usage
 
@@ -51,7 +54,11 @@ it from LRCLIB — the box stays editable, so delete lines that aren't in
 your MP3 clip (e.g. short excerpts) before generating. Tick *Use this text
 as reference* to time your exact words/lines by alignment. An optional
 checkbox also publishes into a cloud library folder (updates its
-`index.json`).
+`index.json`). A **Fetch a song online** section downloads the first
+YouTube result as MP3 (via yt-dlp; Node.js on PATH avoids HTTP 403s) into
+a chosen folder and adds it to the song list, and the selected song can
+be **trimmed** to a start/end range with ffmpeg before generating —
+handy for making short clips like the bundled ones.
 
 The window is two panes: controls on the left (scrollable), and on the
 right a **calculator preview** — plays the song with the display typing in

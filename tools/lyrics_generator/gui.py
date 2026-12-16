@@ -15,6 +15,8 @@ Run via the desktop shortcut / .bat, or:  python gui.py
 
 import json
 import queue
+import shutil
+import subprocess
 import sys
 import threading
 import traceback
@@ -209,6 +211,40 @@ class GeneratorApp(tk.Tk):
         self.output_var = tk.StringVar(value=str(SCRIPT_DIR / "output"))
         path_row(files_frame, self.output_var, self._browse_output)
 
+        trim_row = ttk.Frame(files_frame)
+        trim_row.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Label(trim_row, text="Trim selected:").pack(side="left", padx=(0, 4))
+        self.trim_start_var = tk.StringVar(value="0")
+        ttk.Entry(trim_row, textvariable=self.trim_start_var, width=7).pack(side="left", padx=2)
+        ttk.Label(trim_row, text="to").pack(side="left", padx=2)
+        self.trim_end_var = tk.StringVar()
+        ttk.Entry(trim_row, textvariable=self.trim_end_var, width=7).pack(side="left", padx=2)
+        ttk.Button(trim_row, text="Trim (sec)", command=self._trim_selected).pack(side="left", padx=6)
+        ttk.Label(trim_row, text="(end blank = to end)", style="Hint.TLabel").pack(side="left")
+
+        fetch_frame = section(left, "Fetch a song online (YouTube via yt-dlp)")
+        fetch_row = ttk.Frame(fetch_frame)
+        fetch_row.pack(fill="x", padx=8, pady=(6, 2))
+        ttk.Label(fetch_row, text="Search / URL:").pack(side="left", padx=(0, 4))
+        self.fetch_query_var = tk.StringVar()
+        ttk.Entry(fetch_row, textvariable=self.fetch_query_var).pack(side="left", fill="x", expand=True, padx=2)
+        self.download_button = ttk.Button(
+            fetch_row, text="Download", command=self._download_online
+        )
+        self.download_button.pack(side="left", padx=(6, 0))
+        ttk.Label(fetch_frame, text="Save downloads to:").pack(anchor="w", padx=8, pady=(2, 0))
+        self.download_dir_var = tk.StringVar(
+            value=str(DEFAULT_LIBRARY / "songs")
+            if (DEFAULT_LIBRARY / "songs").is_dir()
+            else str(PROJECT_ROOT / "assets" / "songs")
+        )
+        path_row(fetch_frame, self.download_dir_var, self._browse_download_dir)
+        ttk.Label(
+            fetch_frame,
+            text="Downloads the first result as MP3 and adds it to the song list above.",
+            style="Hint.TLabel",
+        ).pack(anchor="w", padx=8, pady=(0, 6))
+
         opts = section(left, "Transcription")
         grid = ttk.Frame(opts)
         grid.pack(fill="x", padx=8, pady=6)
@@ -317,7 +353,6 @@ class GeneratorApp(tk.Tk):
         editor = section(right, "Timing editor — select a fragment, change it, Apply, then Save JSON")
         editor.pack(fill="both", expand=True)
         tree_frame = ttk.Frame(editor)
-        tree_frame.pack(fill="both", expand=True, padx=8, pady=(6, 4))
         self.editor_tree = ttk.Treeview(
             tree_frame,
             columns=("num", "lyric", "start", "delay", "newline", "color"),
@@ -345,7 +380,6 @@ class GeneratorApp(tk.Tk):
         self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
 
         fields = ttk.Frame(editor)
-        fields.pack(fill="x", padx=8, pady=2)
         ttk.Label(fields, text="Lyric:").grid(row=0, column=0, sticky="e", padx=(0, 4))
         self.f_lyric_var = tk.StringVar()
         self.f_lyric_entry = ttk.Entry(fields, textvariable=self.f_lyric_var, width=30)
@@ -374,7 +408,6 @@ class GeneratorApp(tk.Tk):
         ).grid(row=1, column=5, sticky="w", pady=(6, 0))
 
         edit_buttons = ttk.Frame(editor)
-        edit_buttons.pack(fill="x", padx=8, pady=(4, 6))
         ttk.Button(edit_buttons, text="Apply edit", style="Accent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 6))
         ttk.Button(edit_buttons, text="Add fragment", command=self._add_fragment).pack(side="left", padx=3)
         ttk.Button(edit_buttons, text="Delete", command=self._delete_fragment).pack(side="left", padx=3)
@@ -382,7 +415,6 @@ class GeneratorApp(tk.Tk):
         ttk.Button(edit_buttons, text="Save JSON", command=self._save_editor_json).pack(side="right", padx=3)
 
         shift_row = ttk.Frame(editor)
-        shift_row.pack(fill="x", padx=8, pady=(0, 6))
         ttk.Label(shift_row, text="Shift all by (seconds):").pack(side="left", padx=(0, 4))
         self.shift_var = tk.StringVar(value="0.0")
         ttk.Entry(shift_row, textvariable=self.shift_var, width=9).pack(side="left", padx=2)
@@ -393,6 +425,14 @@ class GeneratorApp(tk.Tk):
             text="Use Shift if everything feels early/late; Smooth if typing speed jumps around.",
             style="Hint.TLabel",
         ).pack(side="left", padx=8)
+
+        # Dock the controls at the bottom of the editor section (packed
+        # first, bottom-up) so Apply/fields/shift are always visible; the
+        # tree above them takes the flexible space and scrolls internally.
+        shift_row.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        edit_buttons.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
+        fields.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
+        tree_frame.pack(fill="both", expand=True, padx=8, pady=(6, 4))
 
         self._log("Ready. Add MP3 files, optionally paste/fetch lyric text, then Generate.")
 
@@ -416,6 +456,22 @@ class GeneratorApp(tk.Tk):
                     fragments, audio_path, out_path = payload
                     self._load_preview(fragments, audio_path)
                     self._load_editor(fragments, out_path)
+                elif kind == "fetched_file":
+                    path_str, title, artist = payload
+                    path = Path(path_str)
+                    if path.is_file() and path not in self.files:
+                        self.files.append(path)
+                        self.file_list.insert("end", str(path))
+                    if title and not artist and " - " in title:
+                        artist, title = (part.strip() for part in title.split(" - ", 1))
+                    if title:
+                        self.title_var.set(title)
+                    if artist:
+                        self.artist_var.set(artist)
+                    self.download_button.config(state="normal")
+                    self._log(f"Downloaded: {path.name} (added to song list)")
+                elif kind == "download_done":
+                    self.download_button.config(state="normal")
                 elif kind == "fetched":
                     self._set_lyrics_text(payload)
                     self.use_reference_var.set(True)
@@ -474,6 +530,114 @@ class GeneratorApp(tk.Tk):
         picked = filedialog.askdirectory(title="Output folder")
         if picked:
             self.output_var.set(picked)
+
+    def _browse_download_dir(self):
+        picked = filedialog.askdirectory(title="Download folder")
+        if picked:
+            self.download_dir_var.set(picked)
+
+    def _download_online(self):
+        query = self.fetch_query_var.get().strip()
+        if not query:
+            messagebox.showwarning(
+                "Fetch song", "Type a search (e.g. title artist) or paste a YouTube URL."
+            )
+            return
+        folder = Path(self.download_dir_var.get().strip())
+        folder.mkdir(parents=True, exist_ok=True)
+        self.download_button.config(state="disabled")
+        self._log(f"Downloading '{query}' into {folder} ...")
+        threading.Thread(
+            target=self._download_worker, args=(query, folder), daemon=True
+        ).start()
+
+    def _download_worker(self, query, folder):
+        def log(message):
+            self._queue.put(("log", message))
+
+        try:
+            import yt_dlp
+        except ImportError:
+            log("yt-dlp is not installed. Run: pip install yt-dlp")
+            self._queue.put(("download_done", None))
+            return
+        target = query if query.startswith("http") else f"ytsearch1:{query}"
+        opts = {
+            "format": "bestaudio/best",
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "outtmpl": str(folder / "%(title)s.%(ext)s"),
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "128",
+                }
+            ],
+        }
+        # YouTube format deciphering needs a JS runtime; use Node if present
+        # (without it, downloads fail with HTTP 403).
+        if shutil.which("node"):
+            opts["js_runtimes"] = {"node": {}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(target, download=True)
+                final_path = Path(ydl.prepare_filename(info)).with_suffix(".mp3")
+                title = info.get("title") or ""
+                artist = info.get("uploader") or info.get("creator") or ""
+        except Exception as error:
+            log(f"Download failed: {error}")
+            log("(YouTube sometimes blocks bots — try again, or download the MP3 yourself and Add files.)")
+            self._queue.put(("download_done", None))
+            return
+        self._queue.put(("fetched_file", (str(final_path), title, artist)))
+
+    def _trim_selected(self):
+        selection = self.file_list.curselection()
+        if not selection:
+            messagebox.showwarning("Trim", "Select a song in the list first.")
+            return
+        source = self.files[selection[0]]
+        try:
+            start = float(self.trim_start_var.get().replace(",", ".") or 0)
+        except ValueError:
+            messagebox.showwarning("Trim", "Start must be a number of seconds.")
+            return
+        end_text = self.trim_end_var.get().strip()
+        end = None
+        if end_text:
+            try:
+                end = float(end_text.replace(",", "."))
+            except ValueError:
+                messagebox.showwarning("Trim", "End must be a number of seconds (or blank).")
+                return
+        if start < 0 or (end is not None and end <= start):
+            messagebox.showwarning("Trim", "Enter a valid range: start < end.")
+            return
+
+        output = source.with_name(f"{source.stem} (trimmed).mp3")
+        cmd = ["ffmpeg", "-y", "-i", str(source)]
+        if start > 0:
+            cmd += ["-ss", str(start)]
+        if end is not None:
+            cmd += ["-t", str(end - start)]
+        cmd += ["-c:a", "libmp3lame", "-b:a", "128k", str(output)]
+        self._log(f"Trimming {source.name} ({start}s" + (f"-{end}s" if end else "-end") + ") ...")
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except Exception as error:
+            messagebox.showerror("Trim", f"ffmpeg failed to run: {error}")
+            return
+        if result.returncode != 0:
+            tail = (result.stderr or "")[-600:]
+            messagebox.showerror("Trim", f"ffmpeg failed:\n{tail}")
+            self._log(f"Trim failed:\n{tail}")
+            return
+        if output.is_file() and output not in self.files:
+            self.files.append(output)
+            self.file_list.insert("end", str(output))
+        self._log(f"Trimmed file added: {output.name}")
 
     def _browse_library(self):
         picked = filedialog.askdirectory(title="Cloud library folder")
