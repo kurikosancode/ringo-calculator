@@ -83,6 +83,13 @@ plus a **fragment editor**: select any generated fragment to change its
 lyric text, start time, per-character delay, new-line flag or color (with
 ±0.1s nudge buttons), add/delete fragments, or sort by time. Changes
 update the preview instantly; **Save JSON** writes them back to the file.
+**Char speed (all)** scales every fragment's charDelay at once
+(`>1` types faster, `<1` slower; range 0.25–4.00) — the editor-wide
+companion to **Shift all** (timings) and **Smooth delays**.
+
+On Linux, `./install-desktop-shortcut.sh` creates start-menu and Desktop
+launchers ("Ringo Lyrics Generator") using the transparent app icon and
+the venv python when present:
 
 ## Notes
 

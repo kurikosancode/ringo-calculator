@@ -59,6 +59,20 @@ _COLOR_HEX = {
 _COLOR_CHOICES = list(_COLOR_HEX.keys())
 
 _UI_FONT = "Segoe UI" if sys.platform.startswith("win") else "DejaVu Sans"
+_MONO_FONT = "Consolas" if sys.platform.startswith("win") else "DejaVu Sans Mono"
+
+# Modern, calm palette: light grey canvas, white inputs, amber accent
+# (matches the orange "=" app icon).
+_BG = "#f2f4f7"
+_PANEL = "#ffffff"
+_TEXT = "#1f2937"
+_MUTED = "#667085"
+_BORDER = "#d5dbe3"
+_ACCENT = "#d97706"
+_ACCENT_HOVER = "#b45309"
+_ACCENT_SOFT = "#fdeeda"
+_LOG_BG = "#17202b"
+_LOG_FG = "#e6edf3"
 
 
 def preview_frame_at(fragments, position):
@@ -96,12 +110,27 @@ def _preview_duration(fragments):
     return last.get("startTime", 0.0) + delay * len(last.get("lyric", "")) + 1.0
 
 
+def scale_char_delays(fragments, speed):
+    """Scale every fragment's charDelay by 1/`speed` in place.
+
+    `speed` > 1 types faster (shorter delays), < 1 slower. Results are
+    clamped to 0.005-1.0s per character. Returns the number of fragments
+    scaled. Raises ValueError for a non-positive speed.
+    """
+    if speed <= 0:
+        raise ValueError("char speed must be positive")
+    for frag in fragments:
+        delay = float(frag.get("charDelay", 0.07) or 0.07) / speed
+        frag["charDelay"] = round(min(max(delay, 0.005), 1.0), 4)
+    return len(fragments)
+
+
 class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Ringo Lyrics Generator")
-        self.geometry("1024x760")
-        self.minsize(820, 700)
+        self.geometry("1180x820")
+        self.minsize(900, 680)
         self.files = []
         self._queue = queue.Queue()
         self._running = False
@@ -137,27 +166,125 @@ class GeneratorApp(tk.Tk):
 
     # ---------- styles ----------
     def _setup_styles(self):
+        self.configure(bg=_BG)
         style = ttk.Style(self)
-        for theme in ("vista", "clam"):
+        for theme in ("clam", "default"):
             try:
                 style.theme_use(theme)
                 break
             except Exception:
                 continue
-        style.configure("Section.TLabelframe.Label", font=(_UI_FONT, 10, "bold"))
-        style.configure("Title.TLabel", font=(_UI_FONT, 16, "bold"), foreground="#263238")
-        style.configure("Hint.TLabel", foreground="#757575", font=(_UI_FONT, 9))
-        style.configure("Accent.TButton", font=(_UI_FONT, 11, "bold"), padding=(14, 7))
-        style.configure("Treeview", rowheight=23, font=(_UI_FONT, 9))
-        style.configure("Treeview.Heading", font=(_UI_FONT, 9, "bold"))
+        style.configure(
+            ".", background=_BG, foreground=_TEXT, font=(_UI_FONT, 10)
+        )
+        style.configure("TFrame", background=_BG)
+        style.configure("TLabel", background=_BG, foreground=_TEXT)
+        style.configure(
+            "Section.TLabelframe",
+            background=_BG,
+            bordercolor=_BORDER,
+            relief="solid",
+            borderwidth=1,
+        )
+        style.configure(
+            "Section.TLabelframe.Label",
+            background=_BG,
+            foreground=_TEXT,
+            font=(_UI_FONT, 10, "bold"),
+        )
+        style.configure(
+            "Title.TLabel", font=(_UI_FONT, 18, "bold"), foreground=_TEXT
+        )
+        style.configure("Hint.TLabel", foreground=_MUTED, font=(_UI_FONT, 9))
+        style.configure(
+            "TButton",
+            font=(_UI_FONT, 10),
+            padding=(10, 5),
+            background=_PANEL,
+            foreground=_TEXT,
+            bordercolor=_BORDER,
+            relief="flat",
+        )
+        style.map(
+            "TButton",
+            background=[("active", "#e8edf3"), ("disabled", "#eef1f5")],
+            foreground=[("active", _TEXT), ("disabled", "#98a2b3")],
+            bordercolor=[("active", _BORDER), ("disabled", _BORDER)],
+        )
+        style.configure(
+            "Accent.TButton",
+            font=(_UI_FONT, 11, "bold"),
+            padding=(16, 8),
+            background=_ACCENT,
+            foreground="#ffffff",
+            bordercolor=_ACCENT,
+            relief="flat",
+        )
+        style.map(
+            "Accent.TButton",
+            background=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
+            foreground=[("active", "#ffffff"), ("disabled", "#ffffff")],
+            bordercolor=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
+        )
+        style.configure(
+            "TEntry",
+            padding=(6, 4),
+            fieldbackground=_PANEL,
+            foreground=_TEXT,
+            bordercolor=_BORDER,
+        )
+        style.configure(
+            "TCombobox",
+            padding=(6, 3),
+            fieldbackground=_PANEL,
+            foreground=_TEXT,
+            bordercolor=_BORDER,
+        )
+        style.configure("TCheckbutton", background=_BG, foreground=_TEXT)
+        style.map(
+            "TCheckbutton",
+            background=[("active", _BG)],
+            foreground=[("active", _TEXT)],
+        )
+        style.configure(
+            "Treeview",
+            background=_PANEL,
+            fieldbackground=_PANEL,
+            foreground=_TEXT,
+            rowheight=24,
+            font=(_UI_FONT, 9),
+            bordercolor=_BORDER,
+            relief="flat",
+        )
+        style.configure(
+            "Treeview.Heading",
+            background="#eaeef3",
+            foreground=_TEXT,
+            font=(_UI_FONT, 9, "bold"),
+            relief="flat",
+            padding=(6, 4),
+            bordercolor=_BORDER,
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", _ACCENT_SOFT)],
+            foreground=[("selected", _TEXT)],
+        )
+        style.configure(
+            "TScrollbar",
+            background=_PANEL,
+            troughcolor=_BG,
+            bordercolor=_BORDER,
+            arrowcolor=_MUTED,
+        )
 
     # ---------- UI ----------
     def _build_ui(self):
-        root = ttk.Frame(self, padding=10)
+        root = ttk.Frame(self, padding=14)
         root.pack(fill="both", expand=True)
 
         header = ttk.Frame(root)
-        header.pack(fill="x", pady=(0, 8))
+        header.pack(fill="x", pady=(0, 10))
         try:
             logo_path = PROJECT_ROOT / "assets" / "images" / "logo.png"
             self._logo_image = tk.PhotoImage(file=str(logo_path))
@@ -176,16 +303,35 @@ class GeneratorApp(tk.Tk):
         # can never be squeezed off-screen by the expanding panes above it.
         log_frame = ttk.LabelFrame(root, text="Log", style="Section.TLabelframe")
         log_frame.pack(side="bottom", fill="x", pady=(6, 0))
-        self.log_text = tk.Text(log_frame, height=7, wrap="word", state="disabled")
+        self.log_text = tk.Text(
+            log_frame,
+            height=6,
+            wrap="word",
+            state="disabled",
+            bg=_LOG_BG,
+            fg=_LOG_FG,
+            insertbackground=_LOG_FG,
+            selectbackground=_ACCENT,
+            selectforeground="#ffffff",
+            relief="flat",
+            highlightthickness=1,
+            highlightcolor=_BORDER,
+            highlightbackground=_BORDER,
+            font=(_MONO_FONT, 9),
+            padx=8,
+            pady=6,
+        )
         self.log_text.pack(fill="x", padx=8, pady=6)
 
         paned = ttk.PanedWindow(root, orient="horizontal")
         paned.pack(fill="both", expand=True)
 
         # --- Left pane: scrollable column with all controls ---
-        left_holder = tk.Frame(paned, highlightthickness=0)
+        left_holder = tk.Frame(paned, highlightthickness=0, bg=_BG)
         paned.add(left_holder, weight=3)
-        canvas = tk.Canvas(left_holder, highlightthickness=0, borderwidth=0)
+        canvas = tk.Canvas(
+            left_holder, highlightthickness=0, borderwidth=0, bg=_BG
+        )
         scrollbar = ttk.Scrollbar(left_holder, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
@@ -200,7 +346,7 @@ class GeneratorApp(tk.Tk):
 
         def section(parent, title):
             frame = ttk.LabelFrame(parent, text=title, style="Section.TLabelframe")
-            frame.pack(fill="x", pady=5)
+            frame.pack(fill="x", pady=6)
             return frame
 
         def path_row(parent, var, command):
@@ -213,7 +359,21 @@ class GeneratorApp(tk.Tk):
         files_frame = section(left, "Songs (MP3 / WAV)")
         body = ttk.Frame(files_frame)
         body.pack(fill="x", padx=8, pady=4)
-        self.file_list = tk.Listbox(body, height=4, exportselection=False)
+        self.file_list = tk.Listbox(
+            body,
+            height=4,
+            exportselection=False,
+            bg=_PANEL,
+            fg=_TEXT,
+            selectbackground=_ACCENT_SOFT,
+            selectforeground=_TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightcolor=_BORDER,
+            highlightbackground=_BORDER,
+            font=(_UI_FONT, 10),
+            activestyle="none",
+        )
         self.file_list.pack(side="left", fill="x", expand=True)
         self.file_list.bind("<<ListboxSelect>>", lambda _e: self._on_song_selected())
         buttons = ttk.Frame(body)
@@ -248,6 +408,8 @@ class GeneratorApp(tk.Tk):
             player_row, from_=0, to=1, resolution=0.1, orient="horizontal",
             variable=self.trim_scale_var, showvalue=False,
             command=lambda _v: self._update_trim_time(),
+            bg=_BG, fg=_TEXT, troughcolor=_BORDER,
+            activebackground=_ACCENT, highlightthickness=0, relief="flat",
         )
         self.trim_scale.pack(side="left", fill="x", expand=True, padx=6)
         self.trim_scale.bind("<ButtonPress-1>", lambda _e: self._on_trim_scrub_start())
@@ -316,7 +478,22 @@ class GeneratorApp(tk.Tk):
             text="Use the text below as reference",
             variable=self.use_reference_var,
         ).pack(anchor="w", padx=8, pady=(6, 2))
-        self.lyrics_text = tk.Text(ref, height=6, wrap="word", font=("Consolas", 10))
+        self.lyrics_text = tk.Text(
+            ref,
+            height=6,
+            wrap="word",
+            font=(_MONO_FONT, 10),
+            bg=_PANEL,
+            fg=_TEXT,
+            insertbackground=_TEXT,
+            selectbackground=_ACCENT_SOFT,
+            relief="flat",
+            highlightthickness=1,
+            highlightcolor=_BORDER,
+            highlightbackground=_BORDER,
+            padx=6,
+            pady=4,
+        )
         self.lyrics_text.pack(fill="x", padx=8, pady=2)
         ref_buttons = ttk.Frame(ref)
         ref_buttons.pack(fill="x", padx=8, pady=(2, 2))
@@ -351,19 +528,27 @@ class GeneratorApp(tk.Tk):
         self.generate_button = ttk.Button(
             left, text="Generate timings", style="Accent.TButton", command=self._on_generate
         )
-        self.generate_button.pack(fill="x", pady=(8, 2))
+        self.generate_button.pack(fill="x", pady=(10, 2))
 
         # --- Right pane: preview, editor, log ---
         right = ttk.Frame(paned, padding=(10, 0, 0, 0))
         paned.add(right, weight=2)
 
         preview = section(right, "Calculator preview — song audio + display typing in sync")
-        screen = tk.Frame(preview, bg="#fafafa", relief="sunken", borderwidth=2)
+        screen = tk.Frame(
+            preview,
+            bg=_PANEL,
+            relief="solid",
+            borderwidth=1,
+            highlightthickness=1,
+            highlightcolor=_BORDER,
+            highlightbackground=_BORDER,
+        )
         screen.pack(fill="x", padx=8, pady=(6, 2))
         self.preview_label = tk.Label(
             screen, text="Generate timings (or load a JSON) to preview",
             anchor="e", justify="right", wraplength=460,
-            bg="#fafafa", fg="#212121", font=(_UI_FONT, 18, "bold"), height=2,
+            bg=_PANEL, fg=_TEXT, font=(_UI_FONT, 18, "bold"), height=2,
         )
         self.preview_label.pack(fill="x", padx=10, pady=8)
         controls = ttk.Frame(preview)
@@ -377,6 +562,8 @@ class GeneratorApp(tk.Tk):
             controls, from_=0, to=1, resolution=0.1, orient="horizontal",
             variable=self.preview_scale_var, showvalue=False,
             command=lambda _v: self._update_preview(),
+            bg=_BG, fg=_TEXT, troughcolor=_BORDER,
+            activebackground=_ACCENT, highlightthickness=0, relief="flat",
         )
         self.preview_scale.pack(side="left", fill="x", expand=True, padx=6)
         self.preview_scale.bind("<ButtonPress-1>", lambda _e: self._on_scrub_start())
@@ -461,10 +648,26 @@ class GeneratorApp(tk.Tk):
             style="Hint.TLabel",
         ).pack(side="left", padx=8)
 
+        speed_row = ttk.Frame(editor)
+        ttk.Label(speed_row, text="Char speed (all):").pack(side="left", padx=(0, 4))
+        self.char_speed_var = tk.StringVar(value="1.00")
+        char_speed_entry = ttk.Entry(speed_row, textvariable=self.char_speed_var, width=7)
+        char_speed_entry.pack(side="left", padx=2)
+        char_speed_entry.bind("<Return>", lambda _e: self._scale_all_char_delays())
+        ttk.Button(
+            speed_row, text="Apply speed", command=self._scale_all_char_delays
+        ).pack(side="left", padx=6)
+        ttk.Label(
+            speed_row,
+            text=">1 types faster, <1 slower — scales every charDelay. Save JSON to keep.",
+            style="Hint.TLabel",
+        ).pack(side="left", padx=8)
+
         # Dock the controls at the bottom of the editor section (packed
         # first, bottom-up) so Apply/fields/shift are always visible; the
         # tree above them takes the flexible space and scrolls internally.
         shift_row.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        speed_row.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         edit_buttons.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         fields.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         tree_frame.pack(fill="both", expand=True, padx=8, pady=(6, 4))
@@ -1274,6 +1477,26 @@ class GeneratorApp(tk.Tk):
         self._populate_editor()
         self._refresh_preview_from_edit()
         self._log(f"Shifted all fragments by {delta:+.2f}s (Save JSON to keep).")
+
+    def _scale_all_char_delays(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to respeed.")
+            return
+        speed = self._parse_field_float(self.char_speed_var.get(), "char speed")
+        if speed is None:
+            return
+        if not 0.25 <= speed <= 4.0:
+            messagebox.showwarning(
+                "Editor", "Char speed must be between 0.25 and 4.00."
+            )
+            return
+        count = scale_char_delays(self._edit_fragments, speed)
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._log(
+            f"Char speed x{speed:.2f} applied to all {count} char delays "
+            "(Save JSON to keep)."
+        )
 
     def _smooth_editor_delays(self):
         if not self._edit_fragments:
