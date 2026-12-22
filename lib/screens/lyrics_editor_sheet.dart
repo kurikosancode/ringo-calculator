@@ -104,6 +104,84 @@ class _LyricsEditorSheetState extends State<LyricsEditorSheet> {
     });
   }
 
+  void _applyCharSpeed(double speed) {
+    if (_edited.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('No lyric lines to respeed.')),
+      );
+      return;
+    }
+    setState(() => _edited = scaleCharDelays(_edited, speed));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Char speed ×${speed.toStringAsFixed(2)} applied to all lines. '
+          'Save to keep.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCharSpeedDialog() async {
+    if (_edited.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('No lyric lines to respeed.')),
+      );
+      return;
+    }
+    var speed = 1.0;
+    final applied = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Char speed (all lines)'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Scales the seconds-per-character of every line. '
+                    'Above 1.00 types faster, below types slower.',
+                  ),
+                  const SizedBox(height: 16),
+                  Slider(
+                    value: speed,
+                    min: 0.25,
+                    max: 4.0,
+                    divisions: 75,
+                    label: '${speed.toStringAsFixed(2)}×',
+                    onChanged: (value) => setDialogState(() => speed = value),
+                  ),
+                  Text(
+                    '${speed.toStringAsFixed(2)}× '
+                    '${speed > 1 ? 'faster' : speed < 1 ? 'slower' : 'original speed'}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, null),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, speed),
+                  child: const Text('Apply speed'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (applied != null && mounted) {
+      _applyCharSpeed(applied);
+    }
+  }
+
   Future<void> _editGroup(_LineGroup group) async {
     final first = _edited[group.startIndex];
     final startController =
@@ -491,6 +569,26 @@ class _LyricsEditorSheetState extends State<LyricsEditorSheet> {
                 TextButton(
                   onPressed: () => _shiftAll(0.5),
                   child: const Text('+0.5s'),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Text('Char speed:'),
+                TextButton(
+                  onPressed: () => _applyCharSpeed(0.5),
+                  child: const Text('0.5×'),
+                ),
+                TextButton(
+                  onPressed: () => _applyCharSpeed(2),
+                  child: const Text('2×'),
+                ),
+                TextButton(
+                  onPressed: _showCharSpeedDialog,
+                  child: const Text('Adjust…'),
                 ),
               ],
             ),

@@ -81,6 +81,22 @@ LyricsFrame lyricsFrameAt(
   );
 }
 
+/// Returns [lines] with every fragment's [LyricLine.charDelay] scaled by
+/// `1 / speed`: `speed` above 1 types faster (shorter delays), below 1
+/// slower. The speed is clamped to 0.25–4.0 (non-finite values fall back
+/// to 1.0) and each resulting delay to 0.005–1.0 seconds per character.
+List<LyricLine> scaleCharDelays(List<LyricLine> lines, double speed) {
+  final effectiveSpeed =
+      speed.isFinite ? speed.clamp(0.25, 4.0).toDouble() : 1.0;
+  return [
+    for (final line in lines)
+      line.copyWith(
+        charDelay:
+            (line.charDelay / effectiveSpeed).clamp(0.005, 1.0).toDouble(),
+      ),
+  ];
+}
+
 /// A full lyric line (fragments merged) used by the karaoke panel.
 class KaraokeLine {
   const KaraokeLine({
