@@ -9,6 +9,20 @@ format the app uses (`lyric`, `startTime`, `charDelay`, `newLine`, `color`).
 pip install faster-whisper pygame yt-dlp
 ```
 
+On Linux (optional but recommended: a venv, plus system `ffmpeg` and
+`python3-tk` for the GUI — `sudo apt install ffmpeg python3-venv python3-tk`):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install faster-whisper pygame yt-dlp
+.venv/bin/python gui.py            # or generate_timings.py ...
+```
+
+If pip tries to build `pygame` from source (no wheel for very new Pythons
+such as 3.14, and no SDL2 dev libraries installed), use the `pygame-ce`
+drop-in instead — same `import pygame`, just install it separately:
+`.venv/bin/pip install faster-whisper yt-dlp pygame-ce`.
+
 (Python 3.11+. The first run downloads the Whisper model — `small` by
 default, ~500 MB. CPU `int8` works without a GPU; pass `--device cuda
 --compute-type float16` to use an NVIDIA card if CUDA libraries are present.

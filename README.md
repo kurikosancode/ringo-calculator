@@ -93,10 +93,12 @@ The Android APK output is `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Android toolchain notes
 
-- This machine's default JDK is Java 25, which Gradle 8.3 cannot run on.
-  `android/gradle.properties` points Gradle at JDK 17 via `org.gradle.java.home`.
-  Remove/adjust that line if you build on another machine or upgrade the
-  Gradle/AGP versions.
+- Gradle 8.3 cannot run on Java 25, so build Android with JDK 17: set
+  `JAVA_HOME` to a JDK 17 install, or set `org.gradle.java.home` locally in
+  `android/gradle.properties` (no machine-specific path is committed).
+  On Linux: `sudo apt install openjdk-17-jdk`. Linux desktop builds also
+  need `clang cmake ninja-build libgtk-3-dev`
+  (`flutter build linux`).
 - `compileSdk` is 35 because `audioplayers` and
   `flutter_plugin_android_lifecycle` compile against it.
 - `file_picker` is pinned to 8.x for compatibility with Flutter 3.24.

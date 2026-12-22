@@ -58,6 +58,8 @@ _COLOR_HEX = {
 
 _COLOR_CHOICES = list(_COLOR_HEX.keys())
 
+_UI_FONT = "Segoe UI" if sys.platform.startswith("win") else "DejaVu Sans"
+
 
 def preview_frame_at(fragments, position):
     """Mirror of the app's lyrics engine: the display text at `position`
@@ -142,12 +144,12 @@ class GeneratorApp(tk.Tk):
                 break
             except Exception:
                 continue
-        style.configure("Section.TLabelframe.Label", font=("Segoe UI", 10, "bold"))
-        style.configure("Title.TLabel", font=("Segoe UI", 16, "bold"), foreground="#263238")
-        style.configure("Hint.TLabel", foreground="#757575", font=("Segoe UI", 9))
-        style.configure("Accent.TButton", font=("Segoe UI", 11, "bold"), padding=(14, 7))
-        style.configure("Treeview", rowheight=23, font=("Segoe UI", 9))
-        style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
+        style.configure("Section.TLabelframe.Label", font=(_UI_FONT, 10, "bold"))
+        style.configure("Title.TLabel", font=(_UI_FONT, 16, "bold"), foreground="#263238")
+        style.configure("Hint.TLabel", foreground="#757575", font=(_UI_FONT, 9))
+        style.configure("Accent.TButton", font=(_UI_FONT, 11, "bold"), padding=(14, 7))
+        style.configure("Treeview", rowheight=23, font=(_UI_FONT, 9))
+        style.configure("Treeview.Heading", font=(_UI_FONT, 9, "bold"))
 
     # ---------- UI ----------
     def _build_ui(self):
@@ -361,7 +363,7 @@ class GeneratorApp(tk.Tk):
         self.preview_label = tk.Label(
             screen, text="Generate timings (or load a JSON) to preview",
             anchor="e", justify="right", wraplength=460,
-            bg="#fafafa", fg="#212121", font=("Segoe UI", 18, "bold"), height=2,
+            bg="#fafafa", fg="#212121", font=(_UI_FONT, 18, "bold"), height=2,
         )
         self.preview_label.pack(fill="x", padx=10, pady=8)
         controls = ttk.Frame(preview)
