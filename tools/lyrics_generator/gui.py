@@ -130,6 +130,38 @@ def _find_node():
     return None
 
 
+def _search_targets(yt_dlp, opts, query):
+    """Resolve a download query to concrete video URLs to try, in order.
+
+    URLs pass through unchanged. Searches are resolved with the default
+    client (extract_flat) into up to 3 result watch URLs; applying a
+    player_client to the search itself can surface a different result
+    whose media URLs are blocked. Falls back to a ytsearch1: target when
+    the flat search fails.
+    """
+    if query.startswith("http"):
+        return [query]
+    try:
+        search_opts = {
+            **opts,
+            "extract_flat": True,
+            "skip_download": True,
+            "noplaylist": False,
+        }
+        with yt_dlp.YoutubeDL(search_opts) as ydl:
+            info = ydl.extract_info(f"ytsearch5:{query}", download=False)
+    except Exception:
+        return [f"ytsearch1:{query}"]
+    targets = []
+    for entry in info.get("entries") or []:
+        url = entry.get("url") or ""
+        if url.startswith("http"):
+            targets.append(url)
+        elif entry.get("id"):
+            targets.append(f"https://www.youtube.com/watch?v={entry['id']}")
+    return targets[:3] or [f"ytsearch1:{query}"]
+
+
 def scale_char_delays(fragments, speed):
     """Scale every fragment's charDelay by 1/`speed` in place.
 
@@ -820,7 +852,6 @@ class GeneratorApp(tk.Tk):
             log("yt-dlp is not installed. Run: pip install yt-dlp")
             self._queue.put(("download_done", None))
             return
-        target = query if query.startswith("http") else f"ytsearch1:{query}"
         opts = {
             "format": "bestaudio/best",
             "noplaylist": True,
@@ -847,52 +878,61 @@ class GeneratorApp(tk.Tk):
             )
         # Some networks/IPs get HTTP 403 from the default client mix's media
         # URLs even with Node deciphering; the visionos client serves the
-        # same formats without that block, so retry with it on failure.
-        attempts = [
-            opts,
-            {
-                **opts,
-                "extractor_args": {
-                    "youtube": {"player_client": ["visionos"]},
+        # same formats without that block. Download each resolved result
+        # URL directly, trying visionos first and then the default client.
+        targets = _search_targets(yt_dlp, opts, query)
+        client_attempts = [
+            (
+                "visionos",
+                {
+                    "extractor_args": {
+                        "youtube": {"player_client": ["visionos"]},
+                    },
                 },
-            },
+            ),
+            ("default", {}),
         ]
         error = None
-        for attempt_number, attempt_opts in enumerate(attempts, start=1):
-            try:
-                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
-                    info = ydl.extract_info(target, download=True)
-                    # Search queries return a playlist whose title is the
-                    # query itself; the downloaded file is named after the
-                    # first entry, so resolve the path/title from there.
-                    entries = info.get("entries") or []
-                    entry = entries[0] if entries else info
-                    final_path = Path(ydl.prepare_filename(entry)).with_suffix(".mp3")
-                    if not final_path.is_file():
-                        mp3s = sorted(
-                            folder.glob("*.mp3"),
-                            key=lambda p: p.stat().st_mtime,
+        attempt_number = 0
+        for target in targets:
+            for client_name, extra_opts in client_attempts:
+                attempt_number += 1
+                attempt_opts = {**opts, **extra_opts}
+                try:
+                    with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                        info = ydl.extract_info(target, download=True)
+                        # Search queries return a playlist whose title is
+                        # the query itself; the downloaded file is named
+                        # after the first entry, so resolve from there.
+                        entries = info.get("entries") or []
+                        entry = entries[0] if entries else info
+                        final_path = Path(ydl.prepare_filename(entry)).with_suffix(".mp3")
+                        if not final_path.is_file():
+                            mp3s = sorted(
+                                folder.glob("*.mp3"),
+                                key=lambda p: p.stat().st_mtime,
+                            )
+                            if mp3s:
+                                final_path = mp3s[-1]
+                        title = entry.get("title") or info.get("title") or ""
+                        artist = (
+                            entry.get("uploader")
+                            or entry.get("creator")
+                            or info.get("uploader")
+                            or info.get("creator")
+                            or ""
                         )
-                        if mp3s:
-                            final_path = mp3s[-1]
-                    title = entry.get("title") or info.get("title") or ""
-                    artist = (
-                        entry.get("uploader")
-                        or entry.get("creator")
-                        or info.get("uploader")
-                        or info.get("creator")
-                        or ""
-                    )
-                error = None
-                break
-            except Exception as attempt_error:
-                error = attempt_error
-                if attempt_number < len(attempts):
+                    error = None
+                    break
+                except Exception as attempt_error:
+                    error = attempt_error
                     log(
-                        f"Download attempt {attempt_number} failed "
-                        f"({attempt_error}); retrying with the visionos "
-                        "client..."
+                        f"Download attempt {attempt_number} ({client_name}) "
+                        f"failed ({attempt_error}); retrying..."
                     )
+                    time.sleep(1)
+            if error is None:
+                break
         if error is not None:
             log(f"Download failed: {error}")
             log("(YouTube sometimes blocks bots — try again, or download the MP3 yourself and Add files.)")
