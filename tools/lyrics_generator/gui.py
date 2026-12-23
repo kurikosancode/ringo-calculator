@@ -749,9 +749,11 @@ class GeneratorApp(tk.Tk):
                 elif kind == "fetched_file":
                     path_str, title, artist = payload
                     path = Path(path_str)
-                    if path.is_file() and path not in self.files:
-                        self.files.append(path)
-                        self.file_list.insert("end", str(path))
+                    if path.is_file():
+                        if path not in self.files:
+                            self.files.append(path)
+                            self.file_list.insert("end", str(path))
+                        self._select_file_at(self.files.index(path))
                     if title and not artist and " - " in title:
                         artist, title = (part.strip() for part in title.split(" - ", 1))
                     if title:
@@ -797,25 +799,42 @@ class GeneratorApp(tk.Tk):
             initialdir=str(PROJECT_ROOT / "assets" / "songs"),
             filetypes=[("Audio", "*.mp3 *.wav"), ("All files", "*.*")],
         )
+        first_new = len(self.files)
         for name in picked:
             path = Path(name)
             if path not in self.files:
                 self.files.append(path)
                 self.file_list.insert("end", str(path))
+        if len(self.files) > first_new:
+            self._select_file_at(first_new)
 
     def _add_folder(self):
         folder = filedialog.askdirectory(title="Choose folder of songs")
         if not folder:
             return
+        first_new = len(self.files)
         for path in sorted(Path(folder).glob("*.mp3")) + sorted(Path(folder).glob("*.wav")):
             if path not in self.files:
                 self.files.append(path)
                 self.file_list.insert("end", str(path))
+        if len(self.files) > first_new:
+            self._select_file_at(first_new)
 
     def _remove_selected(self):
-        for index in reversed(self.file_list.curselection()):
+        removed = self.file_list.curselection()
+        if not removed:
+            # Fall back to the first song, mirroring _selected_file.
+            removed = (0,) if self.files else ()
+            if not removed:
+                return
+        first_removed = min(removed)
+        for index in reversed(removed):
             self.file_list.delete(index)
             del self.files[index]
+        if self.files:
+            self._select_file_at(min(first_removed, len(self.files) - 1))
+        else:
+            self._on_song_selected()
 
     def _browse_output(self):
         picked = filedialog.askdirectory(title="Output folder")
@@ -941,11 +960,10 @@ class GeneratorApp(tk.Tk):
         self._queue.put(("fetched_file", (str(final_path), title, artist)))
 
     def _trim_selected(self):
-        selection = self.file_list.curselection()
-        if not selection:
-            messagebox.showwarning("Trim", "Select a song in the list first.")
+        source = self._selected_file()
+        if source is None:
+            messagebox.showwarning("Trim", "Add a song to the list first.")
             return
-        source = self.files[selection[0]]
         try:
             start = float(self.trim_start_var.get().replace(",", ".") or 0)
         except ValueError:
@@ -1012,10 +1030,22 @@ class GeneratorApp(tk.Tk):
 
     def _selected_file(self):
         selection = self.file_list.curselection()
-        if not selection:
-            return None
-        index = selection[0]
-        return self.files[index] if 0 <= index < len(self.files) else None
+        if selection:
+            index = selection[0]
+            return self.files[index] if 0 <= index < len(self.files) else None
+        # Nothing highlighted (newly added songs aren't auto-selected by
+        # every path, and removal clears the selection) — fall back to the
+        # first song so Play/Trim work whenever the list is non-empty.
+        return self.files[0] if self.files else None
+
+    def _select_file_at(self, index):
+        if not (0 <= index < len(self.files)):
+            return
+        self.file_list.selection_clear(0, "end")
+        self.file_list.selection_set(index)
+        self.file_list.activate(index)
+        self.file_list.see(index)
+        self._on_song_selected()
 
     def _on_song_selected(self):
         self._stop_trim_playback(stop_audio=True)
@@ -1073,7 +1103,7 @@ class GeneratorApp(tk.Tk):
 
         source = self._selected_file()
         if source is None:
-            messagebox.showwarning("Trim player", "Select a song in the list first.")
+            messagebox.showwarning("Trim player", "Add a song to the list first.")
             return
         self._on_song_selected() if self._trim_duration == 0 else None
         # The calculator preview and trim player share the one music channel.
