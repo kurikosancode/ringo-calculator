@@ -110,6 +110,26 @@ def _preview_duration(fragments):
     return last.get("startTime", 0.0) + delay * len(last.get("lyric", "")) + 1.0
 
 
+def _find_node():
+    """Locate a Node.js binary for yt-dlp's YouTube JS deciphering.
+
+    Checks PATH first, then common user-local install spots (desktop
+    sessions often launch without ~/.local/bin on PATH). Returns the
+    absolute path, or None when Node is not installed.
+    """
+    found = shutil.which("node")
+    if found:
+        return found
+    for candidate in (
+        Path.home() / ".local" / "bin" / "node",
+        Path("/usr/local/bin/node"),
+        Path("/opt/homebrew/bin/node"),
+    ):
+        if candidate.is_file() and candidate.stat().st_mode & 0o111:
+            return str(candidate)
+    return None
+
+
 def scale_char_delays(fragments, speed):
     """Scale every fragment's charDelay by 1/`speed` in place.
 
@@ -817,15 +837,63 @@ class GeneratorApp(tk.Tk):
         }
         # YouTube format deciphering needs a JS runtime; use Node if present
         # (without it, downloads fail with HTTP 403).
-        if shutil.which("node"):
-            opts["js_runtimes"] = {"node": {}}
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(target, download=True)
-                final_path = Path(ydl.prepare_filename(info)).with_suffix(".mp3")
-                title = info.get("title") or ""
-                artist = info.get("uploader") or info.get("creator") or ""
-        except Exception as error:
+        node = _find_node()
+        if node:
+            opts["js_runtimes"] = {"node": {"path": node}}
+        else:
+            log(
+                "(Node.js not found — YouTube downloads will likely fail "
+                "with HTTP 403. Install Node.js and restart the generator.)"
+            )
+        # Some networks/IPs get HTTP 403 from the default client mix's media
+        # URLs even with Node deciphering; the visionos client serves the
+        # same formats without that block, so retry with it on failure.
+        attempts = [
+            opts,
+            {
+                **opts,
+                "extractor_args": {
+                    "youtube": {"player_client": ["visionos"]},
+                },
+            },
+        ]
+        error = None
+        for attempt_number, attempt_opts in enumerate(attempts, start=1):
+            try:
+                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                    info = ydl.extract_info(target, download=True)
+                    # Search queries return a playlist whose title is the
+                    # query itself; the downloaded file is named after the
+                    # first entry, so resolve the path/title from there.
+                    entries = info.get("entries") or []
+                    entry = entries[0] if entries else info
+                    final_path = Path(ydl.prepare_filename(entry)).with_suffix(".mp3")
+                    if not final_path.is_file():
+                        mp3s = sorted(
+                            folder.glob("*.mp3"),
+                            key=lambda p: p.stat().st_mtime,
+                        )
+                        if mp3s:
+                            final_path = mp3s[-1]
+                    title = entry.get("title") or info.get("title") or ""
+                    artist = (
+                        entry.get("uploader")
+                        or entry.get("creator")
+                        or info.get("uploader")
+                        or info.get("creator")
+                        or ""
+                    )
+                error = None
+                break
+            except Exception as attempt_error:
+                error = attempt_error
+                if attempt_number < len(attempts):
+                    log(
+                        f"Download attempt {attempt_number} failed "
+                        f"({attempt_error}); retrying with the visionos "
+                        "client..."
+                    )
+        if error is not None:
             log(f"Download failed: {error}")
             log("(YouTube sometimes blocks bots — try again, or download the MP3 yourself and Add files.)")
             self._queue.put(("download_done", None))

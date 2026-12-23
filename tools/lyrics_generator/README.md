@@ -27,8 +27,10 @@ drop-in instead — same `import pygame`, just install it separately:
 default, ~500 MB. CPU `int8` works without a GPU; pass `--device cuda
 --compute-type float16` to use an NVIDIA card if CUDA libraries are present.
 `pygame` powers preview audio; `yt-dlp` powers the GUI's online fetch —
-YouTube downloads also need Node.js installed on PATH for format
-deciphering, otherwise they fail with HTTP 403.)
+YouTube downloads also need Node.js installed (on PATH, or in
+`~/.local/bin`) for format deciphering, otherwise they fail with
+HTTP 403; the GUI also retries with the `visionos` player client when
+the default client mix is blocked with 403.)
 
 ## Usage
 
