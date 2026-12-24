@@ -115,3 +115,7 @@ the venv python when present:
 - Singing, backing vocals and reverb can cause misheard words and timing
   drift. `--compare` against a hand-made file shows typical error; a global
   shift can be applied afterwards in the editor ("Shift all").
+- PyAV 19 removed the `metadata_errors` keyword that faster-whisper
+  (<= 1.2.1) passes when decoding from a path (`TypeError` on transcribe).
+  The generator detects this and decodes audio itself (16 kHz mono numpy
+  array), so no dependency pin is needed.

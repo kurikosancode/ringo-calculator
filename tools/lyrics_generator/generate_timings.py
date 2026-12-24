@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import numpy as np
 from faster_whisper import WhisperModel
 
 
@@ -250,9 +251,51 @@ def _load_model(name, device, compute_type):
     return WhisperModel(name, device=device, compute_type=compute_type)
 
 
+def _needs_manual_decode():
+    """True when the installed PyAV dropped the `metadata_errors` kwarg.
+
+    PyAV 19 removed `metadata_errors` from `av.open`, but faster-whisper
+    (<= 1.2.1) passes it unconditionally when decoding from a path, which
+    raises TypeError. Passing a decoded numpy array bypasses that code.
+    """
+    try:
+        import av
+    except ImportError:
+        return False
+    return "metadata_errors" not in (av.open.__doc__ or "")
+
+
+def _decode_audio_array(audio_path):
+    """Decode audio to mono 16 kHz float32 samples via PyAV directly.
+
+    Mirrors faster-whisper's decode_audio (s16 resample, then /32768)
+    without using the removed `metadata_errors` keyword.
+    """
+    import av
+
+    resampler = av.audio.resampler.AudioResampler(
+        format="s16", layout="mono", rate=16000
+    )
+    chunks = []
+    with av.open(str(audio_path), mode="r") as container:
+        for frame in container.decode(audio=0):
+            for resampled in resampler.resample(frame):
+                chunks.append(resampled.to_ndarray().reshape(-1))
+        for resampled in resampler.resample(None):
+            chunks.append(resampled.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.empty(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+
 def _transcribe_words(model, audio_path, language, vad=False):
+    audio_input = (
+        _decode_audio_array(audio_path)
+        if _needs_manual_decode()
+        else str(audio_path)
+    )
     segments, info = model.transcribe(
-        str(audio_path),
+        audio_input,
         language=language,
         word_timestamps=True,
         # VAD (Silero) is trained on speech and rejects sung vocals, which
