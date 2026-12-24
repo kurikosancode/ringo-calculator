@@ -45,6 +45,7 @@ app.*.map.json
 
 # Lyrics-generator draft output (already-tracked drafts stay tracked).
 /tools/lyrics_generator/output/*.json
+/tools/lyrics_generator/gui_prefs.json
 
 # MP3s downloaded into assets/songs by the lyrics generator GUI are
 # working files, not bundled songs (already-tracked songs stay tracked).

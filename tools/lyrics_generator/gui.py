@@ -27,6 +27,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import numpy as np
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -43,6 +45,7 @@ from generate_timings import (  # noqa: E402
 )
 
 DEFAULT_LIBRARY = PROJECT_ROOT.parent / "ringo-calculator-library"
+PREFS_PATH = SCRIPT_DIR / "gui_prefs.json"
 
 _COLOR_HEX = {
     "black": "#212121",
@@ -130,6 +133,25 @@ def _find_node():
     return None
 
 
+def _decode_waveform_samples(audio_path):
+    """Decode a short-ish audio file to mono 8 kHz int16 samples for the
+    trim waveform strip (via ffmpeg, already required by the GUI)."""
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-i", str(audio_path),
+                "-ac", "1", "-ar", "8000", "-f", "s16le", "-",
+            ],
+            capture_output=True,
+            timeout=180,
+        )
+    except Exception:
+        return np.empty(0, dtype=np.int16)
+    if result.returncode != 0 or not result.stdout:
+        return np.empty(0, dtype=np.int16)
+    return np.frombuffer(result.stdout, dtype="<i2").copy()
+
+
 def _search_targets(yt_dlp, opts, query):
     """Resolve a download query to concrete video URLs to try, in order.
 
@@ -181,10 +203,23 @@ class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Ringo Lyrics Generator")
+        self._prefs = self._read_prefs_file()
         # Fit the actual screen: a fixed 1180x820 window overflows smaller
-        # (e.g. 768p) displays and cuts off the bottom controls.
-        width = min(1180, max(900, self.winfo_screenwidth() - 40))
-        height = min(820, max(640, self.winfo_screenheight() - 90))
+        # (e.g. 768p) displays and cuts off the bottom controls. A saved
+        # window size from last session wins when it still fits.
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+        saved_w, saved_h = self._prefs.get("width"), self._prefs.get("height")
+        width = (
+            saved_w
+            if isinstance(saved_w, int) and 900 <= saved_w <= screen_w - 40
+            else min(1180, max(900, screen_w - 40))
+        )
+        height = (
+            saved_h
+            if isinstance(saved_h, int) and 640 <= saved_h <= screen_h - 90
+            else min(820, max(640, screen_h - 90))
+        )
         self.geometry(f"{width}x{height}")
         self.minsize(min(900, width), min(680, height))
         self.files = []
@@ -217,15 +252,29 @@ class GeneratorApp(tk.Tk):
         self._edit_index = None
         self._playing_row = None
         self._pending_duplicate_anchor = None
+        self._undo_stack = []
+        self._in_editor_select = False
+        self._waveform_cache = {}
+        self._waveform_samples = np.empty(0, dtype=np.int16)
+        self._waveform_path = None
+        self._waveform_played_x = -1
         self.dblclick_play_var = tk.BooleanVar(value=False)
         self._setup_styles()
         self._build_ui()
+        self._apply_saved_prefs()
         # Scroll with the mouse wheel anywhere (Linux/X11 reports wheel
         # motion as Button-4/5, not <MouseWheel> — those bindings are what
         # make wheel scrolling work outside Windows).
         self.bind_all("<Button-4>", self._on_wheel_any)
         self.bind_all("<Button-5>", self._on_wheel_any)
         self.bind_all("<MouseWheel>", self._on_wheel_any)
+        # Keyboard shortcuts (guarded against text-entry focus in handlers).
+        self.bind_all("<space>", self._on_space_shortcut)
+        self.bind_all("<Control-d>", self._on_ctrl_d_shortcut)
+        self.bind_all("<Control-z>", self._on_undo_shortcut)
+        self.bind_all("<Delete>", self._on_delete_shortcut)
+        self.bind_all("<Up>", lambda e: self._on_arrow_shortcut(e, -1))
+        self.bind_all("<Down>", lambda e: self._on_arrow_shortcut(e, 1))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._poll_queue)
 
@@ -516,6 +565,21 @@ class GeneratorApp(tk.Tk):
             capture_row, text="(blank end = to end)", style="Hint.TLabel"
         ).pack(side="left", padx=(4, 0))
 
+        # Waveform strip for the selected song (click to seek the trim
+        # playhead; the played portion is highlighted while playing).
+        self.waveform_canvas = tk.Canvas(
+            files_frame,
+            height=54,
+            bg=_PANEL,
+            highlightthickness=1,
+            highlightcolor=_BORDER,
+            highlightbackground=_BORDER,
+            cursor="hand2",
+        )
+        self.waveform_canvas.pack(fill="x", padx=8, pady=(0, 6))
+        self.waveform_canvas.bind("<Configure>", lambda _e: self._draw_waveform())
+        self.waveform_canvas.bind("<Button-1>", self._on_waveform_click)
+
         fetch_frame = section(left, "Fetch a song online (YouTube via yt-dlp)")
         fetch_row = ttk.Frame(fetch_frame)
         fetch_row.pack(fill="x", padx=8, pady=(6, 2))
@@ -657,6 +721,8 @@ class GeneratorApp(tk.Tk):
             bg=_PANEL, fg=_TEXT, font=(_UI_FONT, 18, "bold"), height=2,
         )
         self.preview_label.pack(fill="x", padx=10, pady=8)
+        self.preview_label.config(cursor="hand2")
+        self.preview_label.bind("<Button-1>", self._select_fragment_at_preview)
         # Keep wrapping matched to the actual display width so text is
         # not clipped when the window/pane is narrow.
         screen.bind(
@@ -745,11 +811,15 @@ class GeneratorApp(tk.Tk):
         self.f_delay_entry = ttk.Entry(fields, textvariable=self.f_delay_var, width=8)
         self.f_delay_entry.grid(row=1, column=1, sticky="w", pady=(6, 0))
         for entry in (self.f_lyric_entry, self.f_start_entry, self.f_delay_entry):
-            entry.bind("<Return>", lambda _e: self._apply_editor_edit())
+            entry.bind(
+                "<Return>",
+                lambda _e: self._commit_editor_fields(silent=False),
+            )
         self.f_newline_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
+        self.f_newline_check = ttk.Checkbutton(
             fields, text="Starts new line", variable=self.f_newline_var
-        ).grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
+        )
+        self.f_newline_check.grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Label(fields, text="Color:").grid(row=1, column=4, sticky="e", padx=(0, 4), pady=(6, 0))
         self.f_color_var = tk.StringVar(value="black")
         self.f_color_combo = ttk.Combobox(
@@ -757,6 +827,17 @@ class GeneratorApp(tk.Tk):
             values=_COLOR_CHOICES,
         )
         self.f_color_combo.grid(row=1, column=5, sticky="w", pady=(6, 0))
+        # Auto-apply edits when a field loses focus (also on row switch,
+        # via _on_editor_select) — no Apply click needed to avoid losing
+        # changes, though the Apply button still works manually.
+        for widget in (
+            self.f_lyric_entry,
+            self.f_start_entry,
+            self.f_delay_entry,
+            self.f_color_combo,
+            self.f_newline_check,
+        ):
+            widget.bind("<FocusOut>", lambda _e: self._commit_editor_fields())
 
         # Two rows: clam buttons have a ~110px minimum width, so five in
         # one row overflow the editor pane and push Save JSON off-screen.
@@ -887,6 +968,84 @@ class GeneratorApp(tk.Tk):
             except Exception:
                 pass
 
+    # ---------- keyboard shortcuts ----------
+    def _shortcut_focus_is_textual(self):
+        return isinstance(
+            self.focus_get(), (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox)
+        )
+
+    def _on_space_shortcut(self, event):
+        focused = self.focus_get()
+        if isinstance(
+            focused,
+            (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox, tk.Button, ttk.Button),
+        ):
+            return None
+        if self._preview_fragments:
+            self._toggle_preview_play()
+            return "break"
+        return None
+
+    def _on_ctrl_d_shortcut(self, event):
+        if self._shortcut_focus_is_textual():
+            return None
+        self._duplicate_fragment()
+        return "break"
+
+    def _on_undo_shortcut(self, event):
+        if self._shortcut_focus_is_textual():
+            return None
+        self._undo_last_edit()
+        return "break"
+
+    def _on_delete_shortcut(self, event):
+        if self._shortcut_focus_is_textual():
+            return None
+        self._delete_fragment()
+        return "break"
+
+    def _on_arrow_shortcut(self, event, delta):
+        # The treeview handles arrows natively when it has focus (and
+        # fires <<TreeviewSelect>>, which auto-commits); elsewhere, move
+        # the editor selection ourselves.
+        if self.focus_get() is self.editor_tree:
+            return None
+        if self._shortcut_focus_is_textual() or isinstance(
+            self.focus_get(), (tk.Button, ttk.Button)
+        ):
+            return None
+        if not self._edit_fragments:
+            return None
+        current = self._selected_index()
+        if current is None:
+            current = self._edit_index
+        if current is None:
+            new = 0 if delta > 0 else len(self._edit_fragments) - 1
+        else:
+            new = min(max(current + delta, 0), len(self._edit_fragments) - 1)
+        self.editor_tree.selection_set(str(new))
+        self.editor_tree.see(str(new))
+        self._on_editor_select()
+        return "break"
+
+    def _select_fragment_at_preview(self, _event=None):
+        """Select the fragment at the preview playhead (preview click)."""
+        if not self._preview_fragments:
+            return
+        position = float(self.preview_scale_var.get())
+        index = -1
+        for i, frag in enumerate(self._preview_fragments):
+            if float(frag.get("startTime", 0)) <= position:
+                index = i
+            else:
+                break
+        if index < 0 or index >= len(self._edit_fragments):
+            return
+        self.editor_tree.selection_set(str(index))
+        self.editor_tree.see(str(index))
+        self._on_editor_select()
+        self._log(f"Selected fragment {index + 1} at the preview playhead.")
+
     # ---------- helpers ----------
     def _log(self, message):
         self.log_text.config(state="normal")
@@ -944,7 +1103,54 @@ class GeneratorApp(tk.Tk):
         self.lyrics_text.delete("1.0", "end")
         self.lyrics_text.insert("1.0", text)
 
+    @staticmethod
+    def _read_prefs_file():
+        try:
+            data = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _apply_saved_prefs(self):
+        prefs = self._prefs
+        for var_name, key in (
+            ("model_var", "model"),
+            ("language_var", "language"),
+            ("device_var", "device"),
+            ("lead_in_var", "lead_in"),
+            ("output_var", "output_dir"),
+            ("download_dir_var", "download_dir"),
+            ("library_var", "library_dir"),
+        ):
+            if key in prefs:
+                getattr(self, var_name).set(str(prefs[key]))
+        if "publish" in prefs:
+            self.publish_var.set(bool(prefs["publish"]))
+        if "dblclick_play" in prefs:
+            self.dblclick_play_var.set(bool(prefs["dblclick_play"]))
+
+    def _save_prefs(self):
+        try:
+            width, height = self.winfo_width(), self.winfo_height()
+            data = {
+                "model": self.model_var.get(),
+                "language": self.language_var.get(),
+                "device": self.device_var.get(),
+                "lead_in": self.lead_in_var.get(),
+                "output_dir": self.output_var.get(),
+                "download_dir": self.download_dir_var.get(),
+                "library_dir": self.library_var.get(),
+                "publish": bool(self.publish_var.get()),
+                "dblclick_play": bool(self.dblclick_play_var.get()),
+                "width": width if width > 200 else self._prefs.get("width"),
+                "height": height if height > 200 else self._prefs.get("height"),
+            }
+            PREFS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
     def _on_close(self):
+        self._save_prefs()
         self._stop_preview_playback()
         self._stop_preview_audio()
         self._stop_trim_playback(stop_audio=True)
@@ -1212,10 +1418,75 @@ class GeneratorApp(tk.Tk):
         self.trim_scale.config(to=max(self._trim_duration, 1.0))
         self.trim_scale_var.set(0.0)
         self._update_trim_time()
+        path_key = str(source) if source else None
+        if path_key != self._waveform_path:
+            self._waveform_path = path_key
+            self._waveform_samples = (
+                self._load_waveform_samples(source) if source else np.empty(0, dtype=np.int16)
+            )
+            self._waveform_played_x = -1
+        self._draw_waveform()
+
+    def _load_waveform_samples(self, source):
+        try:
+            key = (str(source), source.stat().st_mtime)
+        except Exception:
+            key = (str(source), None)
+        if key in self._waveform_cache:
+            return self._waveform_cache[key]
+        samples = _decode_waveform_samples(source)
+        self._waveform_cache[key] = samples
+        return samples
+
+    def _draw_waveform(self):
+        canvas = getattr(self, "waveform_canvas", None)
+        if canvas is None:
+            return
+        width = canvas.winfo_width()
+        height = canvas.winfo_height()
+        if width < 10 or height < 10:
+            return
+        canvas.delete("all")
+        mid = height / 2
+        canvas.create_line(0, mid, width, mid, fill=_BORDER)
+        samples = self._waveform_samples
+        if samples.size == 0 or self._trim_duration <= 0:
+            self._waveform_played_x = -1
+            return
+        position = float(self.trim_scale_var.get())
+        played_x = int(width * min(max(position / self._trim_duration, 0.0), 1.0))
+        self._waveform_played_x = played_x
+        bucket = max(1, len(samples) // width)
+        for x in range(width):
+            segment = samples[x * bucket:(x + 1) * bucket]
+            if segment.size == 0:
+                continue
+            amp = float(np.max(np.abs(segment.astype(np.float32)))) / 32768.0
+            pinch = amp * (height / 2 - 3)
+            color = _ACCENT if x <= played_x else "#aebfd1"
+            canvas.create_line(x, mid - pinch, x, mid + pinch, fill=color)
+
+    def _on_waveform_click(self, event):
+        width = self.waveform_canvas.winfo_width()
+        if width <= 0 or self._trim_duration <= 0:
+            return
+        fraction = min(max(event.x / width, 0.0), 1.0)
+        self.trim_scale_var.set(fraction * self._trim_duration)
+        self._update_trim_time()
+        self._on_trim_scrub_end()
 
     def _update_trim_time(self):
         position = float(self.trim_scale_var.get())
         self.trim_time_var.set(f"{position:.1f}s / {self._trim_duration:.1f}s")
+        if self._trim_duration > 0:
+            canvas = getattr(self, "waveform_canvas", None)
+            if canvas is not None and canvas.winfo_width() > 0:
+                played_x = int(
+                    canvas.winfo_width()
+                    * min(max(position / self._trim_duration, 0.0), 1.0)
+                )
+                if played_x != self._waveform_played_x:
+                    self._draw_waveform()
 
     def _capture_trim_point(self, start=True):
         position = float(self.trim_scale_var.get())
@@ -1617,6 +1888,7 @@ class GeneratorApp(tk.Tk):
         self._edit_fragments = [dict(f) for f in (fragments or [])]
         self._edit_source_path = source_path
         self._edit_index = None
+        self._undo_stack = []
         self._populate_editor()
         self._clear_editor_fields()
 
@@ -1697,16 +1969,7 @@ class GeneratorApp(tk.Tk):
             self._preview_needs_seek = True
             self._update_preview()
 
-    def _on_editor_select(self, _event=None):
-        index = self._selected_index()
-        if index is None or not (0 <= index < len(self._edit_fragments)):
-            return
-        if (
-            self._pending_duplicate_anchor is not None
-            and index != self._pending_duplicate_anchor
-        ):
-            self._clear_pending_duplicate()
-        self._edit_index = index
+    def _load_fields_from(self, index):
         frag = self._edit_fragments[index]
         self.f_lyric_var.set(frag.get("lyric", ""))
         self.f_start_var.set(f"{float(frag.get('startTime', 0)):.2f}")
@@ -1714,6 +1977,123 @@ class GeneratorApp(tk.Tk):
         self.f_newline_var.set(bool(frag.get("newLine")))
         color = frag.get("color", "black")
         self.f_color_var.set(color if color in _COLOR_CHOICES else "black")
+
+    def _values_match_fragment(self, index, values):
+        frag = self._edit_fragments[index]
+        color = frag.get("color", "black")
+        expected_color = color if color in _COLOR_CHOICES else "black"
+        return (
+            values["lyric"] == frag.get("lyric", "")
+            and values["startTime"] == round(float(frag.get("startTime", 0)), 3)
+            and values["charDelay"]
+            == round(float(frag.get("charDelay", 0.07) or 0.07), 4)
+            and values["newLine"] == bool(frag.get("newLine", False))
+            and values["color"] == expected_color
+        )
+
+    def _fields_match_fragment(self, index):
+        try:
+            values = {
+                "lyric": self.f_lyric_var.get(),
+                "startTime": round(
+                    float(self.f_start_var.get().replace(",", ".")), 3
+                ),
+                "charDelay": round(
+                    float(self.f_delay_var.get().replace(",", ".")), 4
+                ),
+                "newLine": bool(self.f_newline_var.get()),
+                "color": self.f_color_var.get(),
+            }
+        except (ValueError, AttributeError):
+            return False
+        return self._values_match_fragment(index, values)
+
+    def _commit_editor_fields(self, *, jump_preview=True, silent=True):
+        """Auto-apply pending field edits to the loaded fragment.
+
+        Returns True when there is nothing to commit or the commit
+        succeeded; on invalid values the fields are reverted to the
+        fragment's saved values.
+        """
+        if self._edit_index is None or not (
+            0 <= self._edit_index < len(self._edit_fragments)
+        ):
+            return True
+        ok = self._apply_editor_edit(
+            silent=silent, index=self._edit_index, jump_preview=jump_preview
+        )
+        if not ok:
+            self._load_fields_from(self._edit_index)
+        return ok
+
+    def _push_undo_snapshot(self):
+        self._undo_stack.append(
+            ([dict(f) for f in self._edit_fragments], self._edit_index)
+        )
+        if len(self._undo_stack) > 50:
+            del self._undo_stack[0]
+
+    def _undo_last_edit(self):
+        if not self._undo_stack:
+            self._log("Nothing to undo.")
+            return False
+        fragments, index = self._undo_stack.pop()
+        self._edit_fragments = [dict(f) for f in fragments]
+        self._edit_index = (
+            index
+            if index is not None and 0 <= index < len(self._edit_fragments)
+            else None
+        )
+        self._clear_pending_duplicate()
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        if self._edit_index is not None:
+            self._load_fields_from(self._edit_index)
+        else:
+            self._clear_editor_fields()
+        self._log("Undid last edit (Save JSON to persist).")
+        return True
+
+    def _on_editor_select(self, _event=None):
+        if getattr(self, "_in_editor_select", False):
+            return
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            return
+        self._in_editor_select = True
+        try:
+            current = self._edit_index
+            if (
+                current is not None
+                and index != current
+                and 0 <= current < len(self._edit_fragments)
+            ):
+                pending_anchor = self._pending_duplicate_anchor
+                if (
+                    pending_anchor is not None
+                    and self._fields_match_fragment(pending_anchor)
+                ):
+                    # Staged duplicate was never edited: cancel it instead
+                    # of inserting an exact copy on row switch.
+                    self._clear_pending_duplicate()
+                elif not self._commit_editor_fields(jump_preview=False):
+                    messagebox.showwarning(
+                        "Editor",
+                        "Fix the start/delay values before switching rows.",
+                    )
+                    self.editor_tree.selection_set(str(current))
+                    self._load_fields_from(current)
+                    return
+                elif pending_anchor is not None and index > pending_anchor:
+                    # The commit inserted the staged copy before the
+                    # clicked row, shifting it down by one.
+                    index += 1
+                self.editor_tree.selection_set(str(index))
+                self.editor_tree.see(str(index))
+            self._edit_index = index
+            self._load_fields_from(index)
+        finally:
+            self._in_editor_select = False
 
     def _parse_field_float(self, value, label):
         try:
@@ -1730,8 +2110,7 @@ class GeneratorApp(tk.Tk):
         # Nudges apply immediately so the table/preview actually move.
         self._apply_editor_edit()
 
-    def _apply_editor_edit(self, *, silent=False, index=None):
-        implicit_index = index is None
+    def _apply_editor_edit(self, *, silent=False, index=None, jump_preview=True):
         if index is None:
             index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
@@ -1755,40 +2134,51 @@ class GeneratorApp(tk.Tk):
                     "Lyric text can't be empty, start must be ≥ 0 and char delay > 0.",
                 )
             return False
-        if implicit_index and self._pending_duplicate_anchor is not None:
-            # Manual Apply of a staged duplicate: insert the copy after
-            # its anchor row, then fall through to write the field values
+        new_values = {
+            "lyric": lyric,
+            "startTime": round(start, 3),
+            "charDelay": round(delay, 4),
+            "newLine": bool(self.f_newline_var.get()),
+            "color": self.f_color_var.get(),
+        }
+        if (
+            self._pending_duplicate_anchor is not None
+            and index == self._pending_duplicate_anchor
+        ):
+            # Applying a staged duplicate (Apply button, Enter, focus-out,
+            # or switching rows after editing): insert the copy after its
+            # anchor row, then fall through to write the field values
             # into it (below), selecting the inserted fragment.
+            self._push_undo_snapshot()
             anchor = self._pending_duplicate_anchor
             self._edit_fragments.insert(anchor + 1, dict(self._edit_fragments[anchor]))
             index = anchor + 1
             self._clear_pending_duplicate()
+        elif self._values_match_fragment(index, new_values):
+            # Nothing actually changed (auto-commit on row switch): no
+            # snapshot, no tree rebuild, no preview jump.
+            return True
+        else:
+            self._push_undo_snapshot()
         frag = dict(self._edit_fragments[index])
-        frag.update(
-            {
-                "lyric": lyric,
-                "startTime": round(start, 3),
-                "charDelay": round(delay, 4),
-                "newLine": bool(self.f_newline_var.get()),
-                "color": self.f_color_var.get(),
-            }
-        )
+        frag.update(new_values)
         self._edit_fragments[index] = frag
         self._edit_index = index
         self._populate_editor()
         self._refresh_preview_from_edit()
-        # Jump the preview to the edited fragment so the change is
-        # immediately visible (and audible when preview audio is playing).
-        target = min(start, self._preview_duration)
-        self.preview_scale_var.set(target)
-        self._update_preview()
-        if self._preview_audio_playing and self._pygame is not None:
-            try:
-                self._pygame.mixer.music.play(start=max(target, 0.0))
-            except Exception:
-                pass
-        elif self._preview_audio_loaded:
-            self._preview_needs_seek = True
+        if jump_preview:
+            # Jump the preview to the edited fragment so the change is
+            # immediately visible (and audible when preview audio is playing).
+            target = min(start, self._preview_duration)
+            self.preview_scale_var.set(target)
+            self._update_preview()
+            if self._preview_audio_playing and self._pygame is not None:
+                try:
+                    self._pygame.mixer.music.play(start=max(target, 0.0))
+                except Exception:
+                    pass
+            elif self._preview_audio_loaded:
+                self._preview_needs_seek = True
         if not silent:
             self._log(f"Fragment {index + 1} updated (remember Save JSON).")
         return True
@@ -1833,6 +2223,7 @@ class GeneratorApp(tk.Tk):
             delay = 0.07
         base = self._selected_index()
         insert_at = len(self._edit_fragments) if base is None else base + 1
+        self._push_undo_snapshot()
         self._edit_fragments.insert(
             insert_at,
             {
@@ -1852,6 +2243,7 @@ class GeneratorApp(tk.Tk):
         if index is None or not (0 <= index < len(self._edit_fragments)):
             messagebox.showwarning("Editor", "Select a fragment row first.")
             return
+        self._push_undo_snapshot()
         del self._edit_fragments[index]
         self._edit_index = None
         self._clear_editor_fields()
@@ -1859,6 +2251,7 @@ class GeneratorApp(tk.Tk):
         self._refresh_preview_from_edit()
 
     def _sort_fragments(self):
+        self._push_undo_snapshot()
         self._edit_fragments.sort(key=lambda f: float(f.get("startTime", 0)))
         self._edit_index = None
         self._populate_editor()
@@ -1866,6 +2259,7 @@ class GeneratorApp(tk.Tk):
         self._log("Fragments sorted by start time.")
 
     def _apply_shift_range(self, start, end, delta):
+        self._push_undo_snapshot()
         for frag in self._edit_fragments[start:end]:
             frag["startTime"] = round(
                 max(0.0, float(frag.get("startTime", 0)) + delta), 3
@@ -1940,6 +2334,7 @@ class GeneratorApp(tk.Tk):
         if value is None:
             return
         clamped = min(max(value, 0.005), 1.0)
+        self._push_undo_snapshot()
         for frag in self._edit_fragments:
             frag["charDelay"] = round(clamped, 4)
         self._populate_editor()
@@ -2016,6 +2411,7 @@ class GeneratorApp(tk.Tk):
                 "Editor", "Char speed must be between 0.25 and 4.00."
             )
             return
+        self._push_undo_snapshot()
         count = scale_char_delays(self._edit_fragments, speed)
         self._populate_editor()
         self._refresh_preview_from_edit()
@@ -2028,6 +2424,7 @@ class GeneratorApp(tk.Tk):
         if not self._edit_fragments:
             messagebox.showwarning("Editor", "No fragments to smooth.")
             return
+        self._push_undo_snapshot()
         delays = [float(f.get("charDelay", 0.07)) for f in self._edit_fragments]
         for frag, delay in zip(self._edit_fragments, _smooth_delays(delays)):
             frag["charDelay"] = round(delay, 4)

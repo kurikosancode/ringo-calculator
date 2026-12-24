@@ -84,17 +84,25 @@ sync (scrub/pause like a media player; load any timing JSON there too) —
 plus a **fragment editor**: select any generated fragment to change its
 lyric text, start time, per-character delay, new-line flag or color (with
 ±0.1s nudge buttons), add/delete fragments, or sort by time. Changes
-update the preview instantly; **Save JSON** writes them back to the file.
-**Char speed (all)** scales every fragment's charDelay at once
+update the preview instantly; field edits **auto-apply** when you leave
+the field or select another row (no Apply click needed — **Save JSON**
+persists). **Char speed (all)** scales every fragment's charDelay at once
 (`>1` types faster, `<1` slower; range 0.25–4.00), **All delays =** sets
 every fragment to one uniform delay, and **Shift all / Shift from line /
 Shift before line** move timings globally, from the selected line onward,
 or only before it — companions to **Smooth** delays. While the preview
-plays, the fragment at the playhead is highlighted blue in the editor
-(distinct from the amber selection). **Publish** sends the edited MP3 +
-timings straight to the cloud library folder (updates its `index.json`;
-commit/push that repo to make it live — see the dialog). Mouse-wheel
-scrolling works over any pane (left controls, editor, text boxes).
+plays (or is scrubbed), the fragment at the playhead is highlighted blue
+in the editor (distinct from the amber selection); clicking the preview
+display selects that fragment, and double-clicking a row seeks the
+playhead to it (toggle *Play on double-click in editor* to also play).
+**Publish** sends the edited MP3 + timings straight to the cloud library
+folder (updates its `index.json`; commit/push that repo to make it live
+— see the dialog). Mouse-wheel scrolling works over any pane (left
+controls, editor, text boxes). Shortcuts: `Space` preview play/pause,
+`Ctrl+D` stage a duplicate (Apply/edit to insert), `Ctrl+Z` undo,
+`Delete` remove fragment, `↑/↓` move between fragments. The trim player
+has a waveform strip — click it to seek. Model/language/folders/toggles
+and window size are remembered in `gui_prefs.json` between launches.
 
 On Linux, `./install-desktop-shortcut.sh` creates start-menu and Desktop
 launchers ("Ringo Lyrics Generator") using the transparent app icon and
