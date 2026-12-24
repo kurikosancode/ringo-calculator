@@ -86,12 +86,19 @@ lyric text, start time, per-character delay, new-line flag or color (with
 ±0.1s nudge buttons), add/delete fragments, or sort by time. Changes
 update the preview instantly; **Save JSON** writes them back to the file.
 **Char speed (all)** scales every fragment's charDelay at once
-(`>1` types faster, `<1` slower; range 0.25–4.00) — the editor-wide
-companion to **Shift all** (timings) and **Smooth delays**.
+(`>1` types faster, `<1` slower; range 0.25–4.00), **All delays =** sets
+every fragment to one uniform delay, and **Shift all / Shift from line /
+Shift before line** move timings globally, from the selected line onward,
+or only before it — companions to **Smooth** delays. While the preview
+plays, the fragment at the playhead is highlighted blue in the editor
+(distinct from the amber selection). **Publish** sends the edited MP3 +
+timings straight to the cloud library folder (updates its `index.json`;
+commit/push that repo to make it live — see the dialog). Mouse-wheel
+scrolling works over any pane (left controls, editor, text boxes).
 
 On Linux, `./install-desktop-shortcut.sh` creates start-menu and Desktop
 launchers ("Ringo Lyrics Generator") using the transparent app icon and
-the venv python when present:
+the venv python when present.
 
 ## Notes
 

@@ -215,8 +215,15 @@ class GeneratorApp(tk.Tk):
         self._edit_fragments = []
         self._edit_source_path = None
         self._edit_index = None
+        self._playing_row = None
         self._setup_styles()
         self._build_ui()
+        # Scroll with the mouse wheel anywhere (Linux/X11 reports wheel
+        # motion as Button-4/5, not <MouseWheel> — those bindings are what
+        # make wheel scrolling work outside Windows).
+        self.bind_all("<Button-4>", self._on_wheel_any)
+        self.bind_all("<Button-5>", self._on_wheel_any)
+        self.bind_all("<MouseWheel>", self._on_wheel_any)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._poll_queue)
 
@@ -416,8 +423,6 @@ class GeneratorApp(tk.Tk):
         window_id = canvas.create_window((0, 0), window=left, anchor="nw")
         left.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: canvas.itemconfig(window_id, width=e.width))
-        canvas.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", self._on_left_wheel))
-        canvas.bind("<Leave>", lambda _e: canvas.unbind_all("<MouseWheel>"))
         self._left_canvas = canvas
 
         def section(parent, title):
@@ -707,6 +712,11 @@ class GeneratorApp(tk.Tk):
         self.editor_tree.pack(side="left", fill="both", expand=True)
         tree_scroll.pack(side="right", fill="y")
         self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
+        # Blue highlight for the fragment at the preview playhead — kept
+        # distinct from the amber selection colour so both can show.
+        self.editor_tree.tag_configure(
+            "playing", background="#dbeafe", foreground=_TEXT
+        )
 
         fields = ttk.Frame(editor)
         fields.columnconfigure(1, weight=1)
@@ -753,6 +763,10 @@ class GeneratorApp(tk.Tk):
             edit_row_bottom, text="Save JSON", command=self._save_editor_json
         )
         self.save_json_button.pack(side="right", padx=2)
+        self.publish_button = ttk.Button(
+            edit_row_bottom, text="Publish", command=self._publish_editor_to_cloud
+        )
+        self.publish_button.pack(side="right", padx=2)
 
         shift_row = ttk.Frame(editor)
         ttk.Label(shift_row, text="Shift all (s):").pack(side="left", padx=(0, 4))
@@ -776,10 +790,40 @@ class GeneratorApp(tk.Tk):
             style="Hint.TLabel",
         ).pack(side="left", padx=8)
 
+        delay_row = ttk.Frame(editor)
+        ttk.Label(delay_row, text="All delays =:").pack(side="left", padx=(0, 4))
+        self.all_delay_var = tk.StringVar(value="0.08")
+        all_delay_entry = ttk.Entry(delay_row, textvariable=self.all_delay_var, width=7)
+        all_delay_entry.pack(side="left", padx=2)
+        all_delay_entry.bind("<Return>", lambda _e: self._set_all_delays())
+        ttk.Button(
+            delay_row, text="Set all", command=self._set_all_delays
+        ).pack(side="left", padx=6)
+        ttk.Label(
+            delay_row,
+            text="(same delay for every fragment)",
+            style="Hint.TLabel",
+        ).pack(side="left", padx=8)
+
+        shift_line_row = ttk.Frame(editor)
+        ttk.Button(
+            shift_line_row, text="Shift from line", command=self._shift_from_line
+        ).pack(side="left", padx=2)
+        ttk.Button(
+            shift_line_row, text="Shift before line", command=self._shift_before_line
+        ).pack(side="left", padx=2)
+        ttk.Label(
+            shift_line_row,
+            text="(selected line onward / before it)",
+            style="Hint.TLabel",
+        ).pack(side="left", padx=8)
+
         # Dock the controls at the bottom of the editor section (packed
         # first, bottom-up) so Apply/fields/shift are always visible; the
         # tree above them takes the flexible space and scrolls internally.
         shift_row.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        shift_line_row.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
+        delay_row.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         speed_row.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         edit_buttons.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
         fields.pack(side="bottom", fill="x", padx=8, pady=(2, 2))
@@ -787,8 +831,37 @@ class GeneratorApp(tk.Tk):
 
         self._log("Ready. Add MP3 files, optionally paste/fetch lyric text, then Generate.")
 
-    def _on_left_wheel(self, event):
-        self._left_canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+    def _on_wheel_any(self, event):
+        """Scroll whichever pane is under the pointer (wheel anywhere).
+
+        Handles X11 Button-4/5 and Windows/macOS MouseWheel, finds the
+        deepest widget at the pointer via winfo_containing, and scrolls
+        the nearest registered scrollable ancestor of it.
+        """
+        if getattr(event, "num", 0) == 4:
+            delta = -1
+        elif getattr(event, "num", 0) == 5:
+            delta = 1
+        else:
+            delta = -1 if getattr(event, "delta", 0) > 0 else 1
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        if widget is None:
+            return None
+        targets = {
+            str(self._left_canvas): self._left_canvas,
+            str(self.editor_tree): self.editor_tree,
+            str(self.lyrics_text): self.lyrics_text,
+            str(self.log_text): self.log_text,
+            str(self.file_list): self.file_list,
+        }
+        path = str(widget)
+        while path and path != ".":
+            target = targets.get(path)
+            if target is not None:
+                target.yview_scroll(delta, "units")
+                return "break"
+            path = path.rsplit(".", 1)[0] if "." in path[1:] else ""
+        return None
 
     def _place_left_sash(self):
         """Position the paned sash at ~56% so the left controls are visible.
@@ -1398,6 +1471,28 @@ class GeneratorApp(tk.Tk):
         self.preview_time_var.set(
             f"{position:.1f}s / {self._preview_duration:.1f}s"
         )
+        # Highlight the fragment at the playhead in the editor (blue
+        # "playing" tag, distinct from the amber selection colour).
+        index = -1
+        for i, frag in enumerate(self._preview_fragments):
+            if float(frag.get("startTime", 0)) <= position:
+                index = i
+            else:
+                break
+        if index != self._playing_row:
+            if self._playing_row is not None:
+                try:
+                    self.editor_tree.item(str(self._playing_row), tags=())
+                except Exception:
+                    pass
+            self._playing_row = index if index >= 0 else None
+            if 0 <= index < len(self._edit_fragments):
+                try:
+                    self.editor_tree.item(str(index), tags=("playing",))
+                    if self._preview_playing:
+                        self.editor_tree.see(str(index))
+                except Exception:
+                    pass
 
     def _start_preview_audio(self, position):
         pygame = self._ensure_pygame()
@@ -1547,6 +1642,7 @@ class GeneratorApp(tk.Tk):
                         frag.get("color", "black"),
                     ),
                 )
+            self._playing_row = None
             if self._edit_index is not None and 0 <= self._edit_index < len(
                 self._edit_fragments
             ):
@@ -1699,6 +1795,14 @@ class GeneratorApp(tk.Tk):
         self._refresh_preview_from_edit()
         self._log("Fragments sorted by start time.")
 
+    def _apply_shift_range(self, start, end, delta):
+        for frag in self._edit_fragments[start:end]:
+            frag["startTime"] = round(
+                max(0.0, float(frag.get("startTime", 0)) + delta), 3
+            )
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+
     def _shift_all_fragments(self):
         if not self._edit_fragments:
             messagebox.showwarning("Editor", "No fragments to shift.")
@@ -1706,13 +1810,129 @@ class GeneratorApp(tk.Tk):
         delta = self._parse_field_float(self.shift_var.get(), "shift amount")
         if delta is None:
             return
-        for frag in self._edit_fragments:
-            frag["startTime"] = round(
-                max(0.0, float(frag.get("startTime", 0)) + delta), 3
+        self._apply_shift_range(0, len(self._edit_fragments), delta)
+        self._log(f"Shifted all fragments by {delta:+.2f}s (Save JSON to keep).")
+
+    def _line_start_index(self, index):
+        start = index
+        while start > 0 and not self._edit_fragments[start].get("newLine", False):
+            start -= 1
+        return start
+
+    def _shift_from_line(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to shift.")
+            return
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            messagebox.showwarning("Editor", "Select a line in the editor first.")
+            return
+        delta = self._parse_field_float(self.shift_var.get(), "shift amount")
+        if delta is None:
+            return
+        start = self._line_start_index(index)
+        self._apply_shift_range(start, len(self._edit_fragments), delta)
+        self._log(
+            f"Shifted fragments from line at "
+            f"{float(self._edit_fragments[start].get('startTime', 0)):.2f}s "
+            f"onward by {delta:+.2f}s (Save JSON to keep)."
+        )
+
+    def _shift_before_line(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to shift.")
+            return
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            messagebox.showwarning("Editor", "Select a line in the editor first.")
+            return
+        start = self._line_start_index(index)
+        if start == 0:
+            messagebox.showwarning(
+                "Editor", "Selected line is the first line — nothing before it."
             )
+            return
+        delta = self._parse_field_float(self.shift_var.get(), "shift amount")
+        if delta is None:
+            return
+        self._apply_shift_range(0, start, delta)
+        self._log(
+            f"Shifted fragments before line at "
+            f"{float(self._edit_fragments[start].get('startTime', 0)):.2f}s "
+            f"by {delta:+.2f}s (Save JSON to keep)."
+        )
+
+    def _set_all_delays(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Editor", "No fragments to reset.")
+            return
+        value = self._parse_field_float(self.all_delay_var.get(), "char delay")
+        if value is None:
+            return
+        clamped = min(max(value, 0.005), 1.0)
+        for frag in self._edit_fragments:
+            frag["charDelay"] = round(clamped, 4)
         self._populate_editor()
         self._refresh_preview_from_edit()
-        self._log(f"Shifted all fragments by {delta:+.2f}s (Save JSON to keep).")
+        note = " (clamped to 0.005-1.0s)" if clamped != value else ""
+        self._log(
+            f"Set all {len(self._edit_fragments)} char delays to "
+            f"{clamped:.3f}s{note} (Save JSON to keep)."
+        )
+
+    def _editor_audio_path(self):
+        if self._preview_audio_path and Path(self._preview_audio_path).is_file():
+            return Path(self._preview_audio_path)
+        if self._edit_source_path:
+            stem = Path(self._edit_source_path).stem
+            for path in self.files:
+                if path.stem == stem:
+                    return path
+            for candidate in (
+                Path(self._edit_source_path).parent / f"{stem}.mp3",
+                PROJECT_ROOT / "assets" / "songs" / f"{stem}.mp3",
+            ):
+                if candidate.is_file():
+                    return candidate
+        return None
+
+    def _publish_editor_to_cloud(self):
+        if not self._edit_fragments:
+            messagebox.showwarning("Cloud library", "No edited fragments to publish.")
+            return
+        audio = self._editor_audio_path()
+        if audio is None:
+            messagebox.showwarning(
+                "Cloud library",
+                "No matching MP3 found for these timings. Add the song "
+                "with Add files first, or generate timings from it.",
+            )
+            return
+        library = Path(self.library_var.get().strip())
+        if not library.is_dir():
+            messagebox.showwarning(
+                "Cloud library",
+                f"Library folder not found:\n{library}\n\n"
+                "Clone kurikosancode/ringo-calculator-library there, or "
+                "Browse to it in the Cloud library section, then Publish.",
+            )
+            return
+        try:
+            entry = publish_song(library, audio, self._edit_fragments)
+        except Exception as error:
+            messagebox.showerror("Cloud library", f"Publish failed: {error}")
+            return
+        message = (
+            f"Published '{entry['title']}' to the cloud library:\n{library}\n\n"
+            "Commit and push that repo to make it live for the app:\n"
+            f'git -C "{library}" add -A && git commit -m '
+            f'"Publish {entry["id"]}" && git push'
+        )
+        self._log(
+            f"Published '{entry['title']}' to {library} "
+            f"(songs/{audio.name} + json/{audio.stem}.json; index.json updated)."
+        )
+        messagebox.showinfo("Cloud library", message)
 
     def _scale_all_char_delays(self):
         if not self._edit_fragments:
