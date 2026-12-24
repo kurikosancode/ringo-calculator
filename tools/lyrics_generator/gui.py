@@ -712,6 +712,7 @@ class GeneratorApp(tk.Tk):
         self.editor_tree.pack(side="left", fill="both", expand=True)
         tree_scroll.pack(side="right", fill="y")
         self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
+        self.editor_tree.bind("<Double-1>", self._on_editor_double_click)
         # Blue highlight for the fragment at the preview playhead — kept
         # distinct from the amber selection colour so both can show.
         self.editor_tree.tag_configure(
@@ -755,10 +756,11 @@ class GeneratorApp(tk.Tk):
         edit_row_top.pack(fill="x", pady=(0, 4))
         ttk.Button(edit_row_top, text="Apply", style="CompactAccent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 4))
         ttk.Button(edit_row_top, text="Add", command=self._add_fragment).pack(side="left", padx=2)
-        ttk.Button(edit_row_top, text="Delete", command=self._delete_fragment).pack(side="left", padx=2)
+        ttk.Button(edit_row_top, text="Duplicate", command=self._duplicate_fragment).pack(side="left", padx=2)
         edit_row_bottom = ttk.Frame(edit_buttons)
         edit_row_bottom.pack(fill="x")
         ttk.Button(edit_row_bottom, text="Sort", command=self._sort_fragments).pack(side="left", padx=2)
+        ttk.Button(edit_row_bottom, text="Delete", command=self._delete_fragment).pack(side="left", padx=2)
         self.save_json_button = ttk.Button(
             edit_row_bottom, text="Save JSON", command=self._save_editor_json
         )
@@ -1667,6 +1669,28 @@ class GeneratorApp(tk.Tk):
         except ValueError:
             return self._edit_index
 
+    def _on_editor_double_click(self, event):
+        """Jump the preview playhead to the double-clicked fragment and
+        play from there, so its timing can be auditioned immediately."""
+        item = self.editor_tree.identify_row(event.y)
+        if not item:
+            return
+        try:
+            index = int(item)
+        except ValueError:
+            return
+        if not (0 <= index < len(self._edit_fragments)):
+            return
+        self._refresh_preview_from_edit()
+        start = float(self._edit_fragments[index].get("startTime", 0))
+        self.preview_scale_var.set(start)
+        if self._preview_playing:
+            self._preview_needs_seek = True
+            self._start_preview_audio(start)
+            self._update_preview()
+        else:
+            self._toggle_preview_play()
+
     def _on_editor_select(self, _event=None):
         index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
@@ -1748,6 +1772,21 @@ class GeneratorApp(tk.Tk):
         if not silent:
             self._log(f"Fragment {index + 1} updated (remember Save JSON).")
         return True
+
+    def _duplicate_fragment(self):
+        index = self._selected_index()
+        if index is None or not (0 <= index < len(self._edit_fragments)):
+            messagebox.showwarning("Editor", "Select a fragment row first.")
+            return
+        self._edit_fragments.insert(index + 1, dict(self._edit_fragments[index]))
+        self._edit_index = index + 1
+        self._populate_editor()
+        self._refresh_preview_from_edit()
+        self._on_editor_select()
+        self._log(
+            f"Duplicated fragment {index + 1} as {index + 2} — edit its "
+            "text/start (e.g. nudge +0.1s) to split the word."
+        )
 
     def _add_fragment(self):
         lyric = self.f_lyric_var.get() or "word "
