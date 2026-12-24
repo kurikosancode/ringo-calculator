@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
+import '../models/song.dart';
 import '../services/cloud_library_service.dart';
 import '../services/song_repository.dart';
 import 'lyrics_editor_sheet.dart';
@@ -67,16 +68,149 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
     );
   }
 
-  Future<void> _selectCloudSong(String songId) async {
-    for (final song in widget.controller.songs) {
-      if (song.id == songId) {
-        await widget.controller.selectSong(song);
-        break;
-      }
-    }
-    if (mounted) {
-      Navigator.pop(context);
-    }
+  /// A downloaded/local song row: star favourite, edit button, tap to
+  /// select. When [cloudEntry] is given the song came from the cloud
+  /// library, so the subtitle and trailing actions reflect that.
+  Widget _songTile(
+    Song song, {
+    CloudCatalogEntry? cloudEntry,
+    bool cloudUpdate = false,
+  }) {
+    final controller = widget.controller;
+    final theme = Theme.of(context);
+    final isCurrent = controller.currentSong?.id == song.id;
+    final isFavorite = controller.isFavorite(song);
+    final savedPosition = controller.savedPositionFor(song);
+    final downloading =
+        cloudEntry != null && controller.downloadingCloudId == cloudEntry.id;
+    final resumeSuffix =
+        savedPosition != null && savedPosition >= 2
+            ? ' · resume ${_formatDuration(savedPosition)}'
+            : '';
+
+    return ListTile(
+      leading: IconButton(
+        icon: Icon(
+          isFavorite ? Icons.star : Icons.star_border,
+          color: isFavorite ? Colors.amber : null,
+        ),
+        onPressed: () => controller.toggleFavorite(song),
+      ),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              song.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: isCurrent ? const TextStyle(fontWeight: FontWeight.bold) : null,
+            ),
+          ),
+          if (cloudUpdate) ...[
+            const SizedBox(width: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text('Update', style: theme.textTheme.labelSmall),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Text(
+        cloudEntry != null
+            ? '${cloudUpdate ? 'Cloud · update available' : 'Cloud · downloaded'}'
+                ' · ${cloudEntry.updatedAt}$resumeSuffix'
+            : '${song.lyrics.length} lyric segments'
+                '${song.hasAudio ? '' : ' · no audio'}'
+                '${song.isCloud ? ' · cloud' : song.isImported ? ' · imported' : ''}'
+                '${controller.hasLyricsOverride(song.id) ? ' · edited' : ''}'
+                '$resumeSuffix',
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (downloading)
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                value: controller.cloudDownloadProgress,
+                strokeWidth: 2,
+              ),
+            )
+          else if (cloudUpdate)
+            IconButton(
+              icon: const Icon(Icons.update),
+              tooltip: 'Update song',
+              onPressed: () => _downloadCloud(cloudEntry!),
+            ),
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            tooltip: 'Edit lyrics',
+            onPressed: () => showLyricsEditor(context, controller, song),
+          ),
+          if (song.isImported && cloudEntry == null)
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Delete imported song',
+              onPressed: () => controller.deleteSong(song),
+            )
+          else if (isCurrent)
+            const Icon(Icons.check),
+        ],
+      ),
+      onTap: () async {
+        await controller.selectSong(song);
+        if (mounted) {
+          Navigator.pop(context);
+        }
+      },
+    );
+  }
+
+  /// A cloud catalog entry that has not been downloaded yet: tap (or the
+  /// download button) fetches it to the device.
+  Widget _cloudTile(CloudCatalogEntry entry) {
+    final controller = widget.controller;
+    final downloading = controller.downloadingCloudId == entry.id;
+    return ListTile(
+      leading: const Icon(Icons.cloud_outlined),
+      title: Text(
+        entry.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text('Cloud · ${entry.updatedAt} · tap to download'),
+      trailing: downloading
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    value: controller.cloudDownloadProgress,
+                    strokeWidth: 2,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  controller.cloudDownloadProgress != null
+                      ? '${(controller.cloudDownloadProgress! * 100).round()}%'
+                      : '',
+                ),
+              ],
+            )
+          : IconButton(
+              icon: const Icon(Icons.download),
+              tooltip: 'Download song',
+              onPressed: () => _downloadCloud(entry),
+            ),
+      onTap: downloading ? null : () => _downloadCloud(entry),
+    );
   }
 
   @override
@@ -86,9 +220,9 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
       listenable: controller,
       builder: (context, _) {
         final query = _query.toLowerCase();
-        final songs = controller.songs
-            .where((song) => song.title.toLowerCase().contains(query))
-            .toList()
+        bool matches(String title) => title.toLowerCase().contains(query);
+
+        final songs = controller.songs.where((song) => matches(song.title)).toList()
           ..sort((a, b) {
             final favoriteA = controller.isFavorite(a) ? 0 : 1;
             final favoriteB = controller.isFavorite(b) ? 0 : 1;
@@ -97,6 +231,18 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
             }
             return a.title.toLowerCase().compareTo(b.title.toLowerCase());
           });
+        final downloadedById = {
+          for (final song in controller.songs)
+            if (song.isCloud) song.id: song,
+        };
+        final cloudEntries = controller.cloudCatalog
+            .where((entry) => matches(entry.title))
+            .toList();
+        // Downloaded cloud songs are shown once, in the cloud section
+        // (with full song-row actions), not again under "Your songs".
+        final localSongs = songs
+            .where((song) => !downloadedById.containsKey(song.id))
+            .toList();
 
         return Column(
           children: [
@@ -163,158 +309,89 @@ class _SongPickerSheetState extends State<SongPickerSheet> {
               ),
               const SizedBox(height: 8),
             ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 8, 2),
-              child: Row(
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 16),
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Cloud library',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 8, 2),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Cloud library',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (controller.isCloudSyncing)
+                          FilledButton.tonalIcon(
+                            onPressed: null,
+                            icon: const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            label: const Text('Syncing…'),
+                          )
+                        else
+                          FilledButton.tonalIcon(
+                            onPressed: _syncCloud,
+                            icon: const Icon(Icons.sync, size: 18),
+                            label: const Text('Sync'),
+                          ),
+                      ],
                     ),
                   ),
-                  if (controller.isCloudSyncing)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  if (controller.cloudCatalog.isEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: const Text('No cloud songs yet'),
+                      subtitle: const Text(
+                        'Tap Sync to browse songs published from the PC generator.',
+                      ),
+                      onTap: controller.isCloudSyncing ? null : _syncCloud,
                     )
                   else
-                    TextButton.icon(
-                      onPressed: _syncCloud,
-                      icon: const Icon(Icons.sync, size: 18),
-                      label: const Text('Sync'),
+                    for (final entry in cloudEntries)
+                      if (downloadedById.containsKey(entry.id))
+                        _songTile(
+                          downloadedById[entry.id]!,
+                          cloudEntry: entry,
+                          cloudUpdate: controller.cloudUpdateAvailable(entry),
+                        )
+                      else
+                        _cloudTile(entry),
+                  if (localSongs.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 2),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Your songs',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                    for (final song in localSongs) _songTile(song),
+                  ],
+                  if (cloudEntries.isEmpty &&
+                      localSongs.isEmpty &&
+                      controller.cloudCatalog.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Center(child: Text('No songs match "$_query"')),
+                    )
+                  else if (cloudEntries.isEmpty &&
+                      localSongs.isEmpty &&
+                      controller.cloudCatalog.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(
+                        child: Text('No songs yet. Import one!'),
+                      ),
                     ),
                 ],
               ),
-            ),
-            if (controller.cloudCatalog.isNotEmpty)
-              SizedBox(
-                height: (controller.cloudCatalog.length * 52.0)
-                    .clamp(52.0, 172.0)
-                    .toDouble(),
-                child: ListView.builder(
-                  padding: EdgeInsets.zero,
-                  itemCount: controller.cloudCatalog.length,
-                  itemBuilder: (context, index) {
-                    final entry = controller.cloudCatalog[index];
-                    final downloaded = controller.isCloudDownloaded(entry.id);
-                    final update = controller.cloudUpdateAvailable(entry);
-                    final downloading =
-                        controller.downloadingCloudId == entry.id;
-                    return ListTile(
-                      dense: true,
-                      leading: Icon(
-                        downloaded
-                            ? Icons.cloud_done_outlined
-                            : Icons.cloud_outlined,
-                      ),
-                      title: Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        downloaded
-                            ? update
-                                ? 'Update available · ${entry.updatedAt}'
-                                : 'Downloaded · ${entry.updatedAt}'
-                            : 'Not downloaded · ${entry.updatedAt}',
-                      ),
-                      trailing: downloading
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                value: controller.cloudDownloadProgress,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : downloaded
-                              ? update
-                                  ? IconButton(
-                                      icon: const Icon(Icons.update),
-                                      tooltip: 'Update song',
-                                      onPressed: () => _downloadCloud(entry),
-                                    )
-                                  : const Icon(Icons.check)
-                              : IconButton(
-                                  icon: const Icon(Icons.download),
-                                  tooltip: 'Download song',
-                                  onPressed: () => _downloadCloud(entry),
-                                ),
-                      onTap: downloaded
-                          ? () => _selectCloudSong(entry.id)
-                          : () => _downloadCloud(entry),
-                    );
-                  },
-                ),
-              ),
-            Expanded(
-              child: songs.isEmpty
-                  ? Center(
-                      child: Text(
-                        _query.isEmpty
-                            ? 'No songs yet. Import one!'
-                            : 'No songs match "$_query"',
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: songs.length,
-                      itemBuilder: (context, index) {
-                        final song = songs[index];
-                        final isCurrent = controller.currentSong?.id == song.id;
-                        final isFavorite = controller.isFavorite(song);
-                        final savedPosition = controller.savedPositionFor(song);
-                        return ListTile(
-                          leading: IconButton(
-                            icon: Icon(
-                              isFavorite ? Icons.star : Icons.star_border,
-                              color: isFavorite ? Colors.amber : null,
-                            ),
-                            onPressed: () => controller.toggleFavorite(song),
-                          ),
-                          title: Text(
-                            song.title,
-                            style: isCurrent
-                                ? const TextStyle(fontWeight: FontWeight.bold)
-                                : null,
-                          ),
-                          subtitle: Text(
-                            '${song.lyrics.length} lyric segments'
-                            '${song.hasAudio ? '' : ' · no audio'}'
-                            '${song.isCloud ? ' · cloud' : song.isImported ? ' · imported' : ''}'
-                            '${controller.hasLyricsOverride(song.id) ? ' · edited' : ''}'
-                            '${savedPosition != null && savedPosition >= 2 ? ' · resume ${_formatDuration(savedPosition)}' : ''}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined),
-                                tooltip: 'Edit lyrics',
-                                onPressed: () =>
-                                    showLyricsEditor(context, controller, song),
-                              ),
-                              if (song.isImported)
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline),
-                                  tooltip: 'Delete imported song',
-                                  onPressed: () => controller.deleteSong(song),
-                                )
-                              else if (isCurrent)
-                                const Icon(Icons.check),
-                            ],
-                          ),
-                          onTap: () async {
-                            await controller.selectSong(song);
-                            if (context.mounted) {
-                              Navigator.pop(context);
-                            }
-                          },
-                        );
-                      },
-                    ),
             ),
           ],
         );
