@@ -133,6 +133,47 @@ def _find_node():
     return None
 
 
+def _git_publish_library(library_dir, message):
+    """Commit and push a cloud library repo after publishing into it.
+
+    Returns ("pushed", branch) or ("clean", "") when there is nothing to
+    commit. Raises RuntimeError with git's output tail on failure.
+    """
+    library_dir = str(library_dir)
+
+    def run(*args):
+        return subprocess.run(
+            ["git", "-C", library_dir, *args],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+
+    def fail(prefix, result):
+        detail = (result.stderr or result.stdout or "").strip()[-300:]
+        raise RuntimeError(f"{prefix}: {detail}")
+
+    inside = run("rev-parse", "--is-inside-work-tree")
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        raise RuntimeError(
+            f"{library_dir} is not a git repository "
+            "(clone the library repo there first)."
+        )
+    added = run("add", "-A")
+    if added.returncode != 0:
+        fail("git add failed", added)
+    if not run("status", "--porcelain").stdout.strip():
+        return "clean", ""
+    committed = run("commit", "-m", message)
+    if committed.returncode != 0:
+        fail("git commit failed", committed)
+    branch = run("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
+    pushed = run("push", "origin", branch)
+    if pushed.returncode != 0:
+        fail("git push failed", pushed)
+    return "pushed", branch
+
+
 def _decode_waveform_samples(audio_path):
     """Decode a short-ish audio file to mono 8 kHz int16 samples for the
     trim waveform strip (via ffmpeg, already required by the GUI)."""
@@ -218,7 +259,7 @@ class GeneratorApp(tk.Tk):
         height = (
             saved_h
             if isinstance(saved_h, int) and 640 <= saved_h <= screen_h - 90
-            else min(820, max(640, screen_h - 90))
+            else min(900, max(640, screen_h - 90))
         )
         self.geometry(f"{width}x{height}")
         self.minsize(min(900, width), min(680, height))
@@ -252,6 +293,10 @@ class GeneratorApp(tk.Tk):
         self._edit_index = None
         self._playing_row = None
         self._pending_duplicate_anchor = None
+        self._drag_anchor = None
+        self._drag_moved = False
+        self._drag_add_mode = False
+        self._drag_snapshot = ()
         self._undo_stack = []
         self._in_editor_select = False
         self._waveform_cache = {}
@@ -434,7 +479,7 @@ class GeneratorApp(tk.Tk):
         log_frame.pack(side="bottom", fill="x", pady=(6, 0))
         self.log_text = tk.Text(
             log_frame,
-            height=6,
+            height=5,
             wrap="word",
             state="disabled",
             bg=_LOG_BG,
@@ -765,7 +810,7 @@ class GeneratorApp(tk.Tk):
         self.editor_tree = ttk.Treeview(
             tree_frame,
             columns=("num", "lyric", "start", "delay", "newline", "color"),
-            show="headings", selectmode="browse", height=10,
+            show="headings", selectmode="extended", height=10,
         )
         headings = {
             "num": ("#", 28, 24),
@@ -788,6 +833,11 @@ class GeneratorApp(tk.Tk):
         tree_scroll.pack(side="right", fill="y")
         self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
         self.editor_tree.bind("<Double-1>", self._on_editor_double_click)
+        # Drag to select a range of rows (Ctrl+drag adds to the selection;
+        # plain/Shift/Ctrl clicks use the treeview's extended mode).
+        self.editor_tree.bind("<ButtonPress-1>", self._on_tree_press)
+        self.editor_tree.bind("<B1-Motion>", self._on_tree_drag)
+        self.editor_tree.bind("<ButtonRelease-1>", self._on_tree_release)
         # Blue highlight for the fragment at the preview playhead — kept
         # distinct from the amber selection colour so both can show.
         self.editor_tree.tag_configure(
@@ -1079,6 +1129,14 @@ class GeneratorApp(tk.Tk):
                         self.artist_var.set(artist)
                     self.download_button.config(state="normal")
                     self._log(f"Downloaded: {path.name} (added to song list)")
+                elif kind == "published":
+                    self.publish_button.config(state="normal")
+                    self._log(payload)
+                    messagebox.showinfo("Cloud library", payload)
+                elif kind == "publish_failed":
+                    self.publish_button.config(state="normal")
+                    self._log(payload)
+                    messagebox.showerror("Cloud library", payload)
                 elif kind == "download_done":
                     self.download_button.config(state="normal")
                 elif kind == "fetched":
@@ -1940,6 +1998,58 @@ class GeneratorApp(tk.Tk):
         except ValueError:
             return self._edit_index
 
+    def _row_at_y(self, y):
+        item = self.editor_tree.identify_row(y)
+        if item:
+            try:
+                return int(item)
+            except ValueError:
+                return None
+        best, best_dist = None, None
+        for iid in self.editor_tree.get_children():
+            bbox = self.editor_tree.bbox(iid)
+            if not bbox:
+                continue
+            top, bottom = bbox[1], bbox[1] + bbox[3]
+            dist = 0 if top <= y < bottom else min(abs(y - top), abs(y - bottom))
+            if best_dist is None or dist < best_dist:
+                best, best_dist = int(iid), dist
+        return best
+
+    def _on_tree_press(self, event):
+        self._drag_anchor = self._row_at_y(event.y)
+        self._drag_snapshot = self.editor_tree.selection()
+        self._drag_add_mode = bool(event.state & 0x04)  # ControlMask
+        self._drag_moved = False
+
+    def _on_tree_drag(self, event):
+        if self._drag_anchor is None:
+            return None
+        row = self._row_at_y(event.y)
+        if row is None:
+            return None
+        lo, hi = min(self._drag_anchor, row), max(self._drag_anchor, row)
+        rng = [str(i) for i in range(lo, hi + 1)]
+        if self._drag_add_mode:
+            merged = sorted(
+                {int(i) for i in self._drag_snapshot} | {int(i) for i in rng}
+            )
+            desired = tuple(str(i) for i in merged)
+        else:
+            desired = tuple(rng)
+        if self.editor_tree.selection() != desired:
+            self.editor_tree.selection_set(desired)
+        self._drag_moved = True
+        return None
+
+    def _on_tree_release(self, event):
+        moved = self._drag_moved
+        self._drag_anchor = None
+        self._drag_moved = False
+        # Stop the treeview's own release handling from collapsing a
+        # completed drag range back to a single row.
+        return "break" if moved else None
+
     def _on_editor_double_click(self, event):
         """Seek the preview playhead to the double-clicked fragment.
 
@@ -2057,39 +2167,59 @@ class GeneratorApp(tk.Tk):
     def _on_editor_select(self, _event=None):
         if getattr(self, "_in_editor_select", False):
             return
-        index = self._selected_index()
-        if index is None or not (0 <= index < len(self._edit_fragments)):
+        selection = self.editor_tree.selection()
+        if not selection:
+            return
+        try:
+            index = int(selection[0])
+        except (TypeError, ValueError):
+            return
+        if not (0 <= index < len(self._edit_fragments)):
             return
         self._in_editor_select = True
         try:
             current = self._edit_index
+            pending_anchor = self._pending_duplicate_anchor
+            inserted = False
             if (
                 current is not None
-                and index != current
                 and 0 <= current < len(self._edit_fragments)
+                and (index != current or len(selection) > 1 or pending_anchor is not None)
             ):
-                pending_anchor = self._pending_duplicate_anchor
                 if (
                     pending_anchor is not None
                     and self._fields_match_fragment(pending_anchor)
                 ):
                     # Staged duplicate was never edited: cancel it instead
-                    # of inserting an exact copy on row switch.
+                    # of inserting an exact copy on selection change.
                     self._clear_pending_duplicate()
+                    pending_anchor = None
                 elif not self._commit_editor_fields(jump_preview=False):
                     messagebox.showwarning(
                         "Editor",
                         "Fix the start/delay values before switching rows.",
                     )
-                    self.editor_tree.selection_set(str(current))
+                    if self.editor_tree.selection() != (str(current),):
+                        self.editor_tree.selection_set(str(current))
                     self._load_fields_from(current)
                     return
-                elif pending_anchor is not None and index > pending_anchor:
-                    # The commit inserted the staged copy before the
-                    # clicked row, shifting it down by one.
-                    index += 1
-                self.editor_tree.selection_set(str(index))
-                self.editor_tree.see(str(index))
+                else:
+                    inserted = pending_anchor is not None
+            if inserted:
+                # The commit inserted the staged copy after its anchor,
+                # shifting every clicked row below it down by one.
+                selection = tuple(
+                    str(int(item) + 1) if int(item) > pending_anchor else item
+                    for item in selection
+                )
+                index = int(selection[0])
+            # Restore the (possibly remapped) user selection — a commit
+            # repopulates the tree and resets selection to _edit_index.
+            # Guarded: re-setting the same selection re-fires
+            # <<TreeviewSelect>> and would loop handler -> commit -> set.
+            if self.editor_tree.selection() != selection:
+                self.editor_tree.selection_set(selection)
+            self.editor_tree.see(str(index))
             self._edit_index = index
             self._load_fields_from(index)
         finally:
@@ -2189,24 +2319,63 @@ class GeneratorApp(tk.Tk):
         if button is not None:
             button.config(text="Apply")
 
-    def _duplicate_fragment(self):
-        """Stage a duplicate of the selected fragment for manual Apply.
+    def _selected_indices(self):
+        indices = []
+        for item in self.editor_tree.selection():
+            try:
+                index = int(item)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= index < len(self._edit_fragments):
+                indices.append(index)
+        if not indices:
+            fallback = self._selected_index()
+            if fallback is not None and 0 <= fallback < len(self._edit_fragments):
+                indices = [fallback]
+        return sorted(set(indices))
 
-        Nothing is inserted yet: the copy's values load into the fields
-        and pressing Apply (or a start nudge, which applies immediately)
-        inserts it after the selected row. Selecting another row cancels.
+    def _duplicate_fragment(self):
+        """Duplicate the selected fragment(s).
+
+        Single selection: stages a copy for manual Apply (nothing is
+        inserted yet; editing fields then switching rows also inserts,
+        while switching away untouched cancels). Multiple selection:
+        inserts an exact copy after each selected fragment immediately
+        and selects the copies.
         """
-        index = self._selected_index()
-        if index is None or not (0 <= index < len(self._edit_fragments)):
+        indices = self._selected_indices()
+        if not indices:
             messagebox.showwarning("Editor", "Select a fragment row first.")
             return
+        if len(indices) > 1:
+            self._clear_pending_duplicate()
+            self._push_undo_snapshot()
+            for index in reversed(indices):
+                self._edit_fragments.insert(
+                    index + 1, dict(self._edit_fragments[index])
+                )
+            # Each earlier insert shifts later copies down by one.
+            copies = [str(i + 1 + k) for k, i in enumerate(indices)]
+            self._edit_index = indices[0] + 1
+            self._populate_editor()
+            self._refresh_preview_from_edit()
+            self.editor_tree.selection_set(tuple(copies))
+            self.editor_tree.see(copies[0])
+            self._load_fields_from(self._edit_index)
+            self._log(
+                f"Duplicated {len(indices)} fragments (copies selected; "
+                "Save JSON to keep)."
+            )
+            return
+        index = indices[0]
         self._pending_duplicate_anchor = index
         self._on_editor_select()
         self.apply_button.config(text="Apply insert")
         self._log(
             f"Duplicate of fragment {index + 1} staged — edit the fields "
-            f"(e.g. split the text, nudge +0.1s), then Apply to insert it "
-            f"after row {index + 1}. Select another row to cancel."
+            f"(e.g. split the text, nudge +0.1s), then Apply (or switch "
+            f"rows) to insert it after row {index + 1}. Switching away "
+            "without editing cancels it."
         )
 
     def _add_fragment(self):
@@ -2239,16 +2408,21 @@ class GeneratorApp(tk.Tk):
         self._refresh_preview_from_edit()
 
     def _delete_fragment(self):
-        index = self._selected_index()
-        if index is None or not (0 <= index < len(self._edit_fragments)):
+        indices = self._selected_indices()
+        if not indices:
             messagebox.showwarning("Editor", "Select a fragment row first.")
             return
         self._push_undo_snapshot()
-        del self._edit_fragments[index]
+        for index in reversed(indices):
+            del self._edit_fragments[index]
         self._edit_index = None
         self._clear_editor_fields()
         self._populate_editor()
         self._refresh_preview_from_edit()
+        if len(indices) > 1:
+            self._log(
+                f"Deleted {len(indices)} fragments (Save JSON to keep)."
+            )
 
     def _sort_fragments(self):
         self._push_undo_snapshot()
@@ -2382,22 +2556,49 @@ class GeneratorApp(tk.Tk):
                 "Browse to it in the Cloud library section, then Publish.",
             )
             return
-        try:
-            entry = publish_song(library, audio, self._edit_fragments)
-        except Exception as error:
-            messagebox.showerror("Cloud library", f"Publish failed: {error}")
-            return
-        message = (
-            f"Published '{entry['title']}' to the cloud library:\n{library}\n\n"
-            "Commit and push that repo to make it live for the app:\n"
-            f'git -C "{library}" add -A && git commit -m '
-            f'"Publish {entry["id"]}" && git push'
-        )
+        self.publish_button.config(state="disabled")
         self._log(
-            f"Published '{entry['title']}' to {library} "
-            f"(songs/{audio.name} + json/{audio.stem}.json; index.json updated)."
+            f"Publishing '{audio.name}' to {library} and pushing to GitHub..."
         )
-        messagebox.showinfo("Cloud library", message)
+        threading.Thread(
+            target=self._publish_worker,
+            args=(library, audio, [dict(f) for f in self._edit_fragments]),
+            daemon=True,
+        ).start()
+
+    def _publish_worker(self, library, audio, fragments):
+        def log(message):
+            self._queue.put(("log", message))
+
+        try:
+            entry = publish_song(library, audio, fragments)
+            log(
+                f"Published '{entry['title']}' into {library} "
+                "(index.json updated). Committing and pushing..."
+            )
+            status, branch = _git_publish_library(
+                library, f"Publish {entry['id']}"
+            )
+            if status == "clean":
+                message = (
+                    f"'{entry['title']}' is already up to date on GitHub "
+                    "(no changes to push)."
+                )
+            else:
+                message = (
+                    f"Published and pushed '{entry['title']}' "
+                    f"({entry['id']}) to GitHub branch '{branch}'."
+                )
+            self._queue.put(("published", message))
+        except Exception as error:
+            self._queue.put(
+                (
+                    "publish_failed",
+                    f"Publish failed: {error}\n\n"
+                    f"Files may already be copied into:\n{library}\n"
+                    "Check git status there.",
+                )
+            )
 
     def _scale_all_char_delays(self):
         if not self._edit_fragments:
@@ -2527,6 +2728,7 @@ class GeneratorApp(tk.Tk):
             )
             output_dir = Path(opts["output_dir"])
             output_dir.mkdir(parents=True, exist_ok=True)
+            published_ids = []
 
             for audio_path in files:
                 log(f"Transcribing {audio_path.name} ...")
@@ -2564,7 +2766,24 @@ class GeneratorApp(tk.Tk):
                     entry = publish_song(
                         Path(opts["library_dir"]), audio_path, fragments, title=title
                     )
+                    published_ids.append(entry["id"])
                     log(f"  -> published to cloud library as '{entry['title']}'")
+            if published_ids:
+                log("Committing and pushing the cloud library...")
+                try:
+                    status, branch = _git_publish_library(
+                        Path(opts["library_dir"]),
+                        "Publish: " + ", ".join(published_ids),
+                    )
+                    if status == "clean":
+                        log("Cloud library already up to date on GitHub (nothing new to push).")
+                    else:
+                        log(f"Cloud library pushed to GitHub branch '{branch}'.")
+                except Exception as push_error:
+                    log(
+                        "Cloud library files were copied, but commit/push "
+                        f"failed: {push_error}"
+                    )
             self._queue.put(("done", None))
         except Exception:
             self._queue.put(("error", traceback.format_exc()))

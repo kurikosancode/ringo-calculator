@@ -95,9 +95,11 @@ plays (or is scrubbed), the fragment at the playhead is highlighted blue
 in the editor (distinct from the amber selection); clicking the preview
 display selects that fragment, and double-clicking a row seeks the
 playhead to it (toggle *Play on double-click in editor* to also play).
-**Publish** sends the edited MP3 + timings straight to the cloud library
-folder (updates its `index.json`; commit/push that repo to make it live
-— see the dialog). Mouse-wheel scrolling works over any pane (left
+Ctrl/Shift-click or dragging selects multiple rows — **Delete** and
+**Duplicate** act on the whole selection. **Publish** sends the edited
+MP3 + timings to the cloud library folder (updates `index.json`) and
+automatically commits + pushes that repo, so the song is live in the
+app's Sync right away. Mouse-wheel scrolling works over any pane (left
 controls, editor, text boxes). Shortcuts: `Space` preview play/pause,
 `Ctrl+D` stage a duplicate (Apply/edit to insert), `Ctrl+Z` undo,
 `Delete` remove fragment, `↑/↓` move between fragments. The trim player
