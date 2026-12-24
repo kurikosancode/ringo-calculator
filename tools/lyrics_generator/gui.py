@@ -896,7 +896,7 @@ class GeneratorApp(tk.Tk):
         edit_row_top.pack(fill="x", pady=(0, 4))
         self.apply_button = ttk.Button(
             edit_row_top, text="Apply", style="CompactAccent.TButton",
-            command=self._apply_editor_edit,
+            command=lambda: self._apply_editor_edit(batch=True),
         )
         self.apply_button.pack(side="left", padx=(0, 4))
         ttk.Button(edit_row_top, text="Add", command=self._add_fragment).pack(side="left", padx=2)
@@ -2118,7 +2118,7 @@ class GeneratorApp(tk.Tk):
             return False
         return self._values_match_fragment(index, values)
 
-    def _commit_editor_fields(self, *, jump_preview=True, silent=True):
+    def _commit_editor_fields(self, *, jump_preview=True, silent=True, batch=True):
         """Auto-apply pending field edits to the loaded fragment.
 
         Returns True when there is nothing to commit or the commit
@@ -2130,7 +2130,10 @@ class GeneratorApp(tk.Tk):
         ):
             return True
         ok = self._apply_editor_edit(
-            silent=silent, index=self._edit_index, jump_preview=jump_preview
+            silent=silent,
+            index=self._edit_index,
+            jump_preview=jump_preview,
+            batch=batch,
         )
         if not ok:
             self._load_fields_from(self._edit_index)
@@ -2194,7 +2197,7 @@ class GeneratorApp(tk.Tk):
                     # of inserting an exact copy on selection change.
                     self._clear_pending_duplicate()
                     pending_anchor = None
-                elif not self._commit_editor_fields(jump_preview=False):
+                elif not self._commit_editor_fields(jump_preview=False, batch=False):
                     messagebox.showwarning(
                         "Editor",
                         "Fix the start/delay values before switching rows.",
@@ -2237,10 +2240,13 @@ class GeneratorApp(tk.Tk):
         if current is None:
             return
         self.f_start_var.set(f"{max(0.0, current + delta):.2f}")
-        # Nudges apply immediately so the table/preview actually move.
-        self._apply_editor_edit()
+        # Nudges apply immediately so the table/preview actually move
+        # (to every selected fragment when several rows are selected).
+        self._apply_editor_edit(batch=True)
 
-    def _apply_editor_edit(self, *, silent=False, index=None, jump_preview=True):
+    def _apply_editor_edit(
+        self, *, silent=False, index=None, jump_preview=True, batch=False
+    ):
         if index is None:
             index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
@@ -2271,6 +2277,8 @@ class GeneratorApp(tk.Tk):
             "newLine": bool(self.f_newline_var.get()),
             "color": self.f_color_var.get(),
         }
+        batch_count = 1
+        targets = self._selected_indices() if batch else [index]
         if (
             self._pending_duplicate_anchor is not None
             and index == self._pending_duplicate_anchor
@@ -2284,6 +2292,55 @@ class GeneratorApp(tk.Tk):
             self._edit_fragments.insert(anchor + 1, dict(self._edit_fragments[anchor]))
             index = anchor + 1
             self._clear_pending_duplicate()
+        elif len(targets) > 1:
+            # Batch-edit the whole selection: lyric goes to the first row
+            # only; start time shifts every selected row by the same
+            # delta as the first (preserving spacing); delay, newline and
+            # color are set on all selected rows.
+            first = targets[0]
+            delta_start = round(
+                new_values["startTime"]
+                - round(float(self._edit_fragments[first].get("startTime", 0)), 3),
+                3,
+            )
+            unchanged = (
+                delta_start == 0
+                and self._values_match_fragment(first, new_values)
+                and all(
+                    self._values_match_fragment(
+                        i,
+                        {
+                            **new_values,
+                            "lyric": self._edit_fragments[i].get("lyric", ""),
+                            "startTime": round(
+                                float(self._edit_fragments[i].get("startTime", 0)), 3
+                            ),
+                        },
+                    )
+                    for i in targets[1:]
+                )
+            )
+            if unchanged:
+                return True
+            self._push_undo_snapshot()
+            for i in targets:
+                frag_i = dict(self._edit_fragments[i])
+                if i == first:
+                    frag_i.update(new_values)
+                else:
+                    frag_i["startTime"] = round(
+                        max(
+                            0.0,
+                            float(frag_i.get("startTime", 0)) + delta_start,
+                        ),
+                        3,
+                    )
+                    frag_i["charDelay"] = new_values["charDelay"]
+                    frag_i["color"] = new_values["color"]
+                    frag_i["newLine"] = new_values["newLine"]
+                self._edit_fragments[i] = frag_i
+            batch_count = len(targets)
+            index = first
         elif self._values_match_fragment(index, new_values):
             # Nothing actually changed (auto-commit on row switch): no
             # snapshot, no tree rebuild, no preview jump.
@@ -2310,7 +2367,13 @@ class GeneratorApp(tk.Tk):
             elif self._preview_audio_loaded:
                 self._preview_needs_seek = True
         if not silent:
-            self._log(f"Fragment {index + 1} updated (remember Save JSON).")
+            if batch_count > 1:
+                self._log(
+                    f"Applied to {batch_count} selected fragments "
+                    "(remember Save JSON)."
+                )
+            else:
+                self._log(f"Fragment {index + 1} updated (remember Save JSON).")
         return True
 
     def _clear_pending_duplicate(self):
