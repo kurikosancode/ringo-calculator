@@ -216,6 +216,8 @@ class GeneratorApp(tk.Tk):
         self._edit_source_path = None
         self._edit_index = None
         self._playing_row = None
+        self._pending_duplicate_anchor = None
+        self.dblclick_play_var = tk.BooleanVar(value=False)
         self._setup_styles()
         self._build_ui()
         # Scroll with the mouse wheel anywhere (Linux/X11 reports wheel
@@ -683,6 +685,13 @@ class GeneratorApp(tk.Tk):
         self.preview_time_var = tk.StringVar(value="0.0s / 0.0s")
         ttk.Label(controls, textvariable=self.preview_time_var).pack(side="left", padx=4)
         ttk.Button(controls, text="Load JSON...", command=self._load_preview_file).pack(side="left", padx=(4, 0))
+        preview_opts = ttk.Frame(preview)
+        preview_opts.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Checkbutton(
+            preview_opts,
+            text="Play on double-click in editor (off = seek only)",
+            variable=self.dblclick_play_var,
+        ).pack(side="left")
 
         editor = section(right, "Timing editor")
         editor.pack(fill="both", expand=True)
@@ -754,7 +763,11 @@ class GeneratorApp(tk.Tk):
         edit_buttons = ttk.Frame(editor)
         edit_row_top = ttk.Frame(edit_buttons)
         edit_row_top.pack(fill="x", pady=(0, 4))
-        ttk.Button(edit_row_top, text="Apply", style="CompactAccent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 4))
+        self.apply_button = ttk.Button(
+            edit_row_top, text="Apply", style="CompactAccent.TButton",
+            command=self._apply_editor_edit,
+        )
+        self.apply_button.pack(side="left", padx=(0, 4))
         ttk.Button(edit_row_top, text="Add", command=self._add_fragment).pack(side="left", padx=2)
         ttk.Button(edit_row_top, text="Duplicate", command=self._duplicate_fragment).pack(side="left", padx=2)
         edit_row_bottom = ttk.Frame(edit_buttons)
@@ -778,7 +791,7 @@ class GeneratorApp(tk.Tk):
         ttk.Button(shift_row, text="Smooth", command=self._smooth_editor_delays).pack(side="left", padx=2)
 
         speed_row = ttk.Frame(editor)
-        ttk.Label(speed_row, text="Char speed (all):").pack(side="left", padx=(0, 4))
+        ttk.Label(speed_row, text="Speed (all):").pack(side="left", padx=(0, 4))
         self.char_speed_var = tk.StringVar(value="1.00")
         char_speed_entry = ttk.Entry(speed_row, textvariable=self.char_speed_var, width=7)
         char_speed_entry.pack(side="left", padx=2)
@@ -786,11 +799,6 @@ class GeneratorApp(tk.Tk):
         ttk.Button(
             speed_row, text="Apply speed", command=self._scale_all_char_delays
         ).pack(side="left", padx=6)
-        ttk.Label(
-            speed_row,
-            text=">1 faster, <1 slower",
-            style="Hint.TLabel",
-        ).pack(side="left", padx=8)
 
         delay_row = ttk.Frame(editor)
         ttk.Label(delay_row, text="All delays =:").pack(side="left", padx=(0, 4))
@@ -801,11 +809,6 @@ class GeneratorApp(tk.Tk):
         ttk.Button(
             delay_row, text="Set all", command=self._set_all_delays
         ).pack(side="left", padx=6)
-        ttk.Label(
-            delay_row,
-            text="(same delay for every fragment)",
-            style="Hint.TLabel",
-        ).pack(side="left", padx=8)
 
         shift_line_row = ttk.Frame(editor)
         ttk.Button(
@@ -814,11 +817,6 @@ class GeneratorApp(tk.Tk):
         ttk.Button(
             shift_line_row, text="Shift before line", command=self._shift_before_line
         ).pack(side="left", padx=2)
-        ttk.Label(
-            shift_line_row,
-            text="(selected line onward / before it)",
-            style="Hint.TLabel",
-        ).pack(side="left", padx=8)
 
         # Dock the controls at the bottom of the editor section (packed
         # first, bottom-up) so Apply/fields/shift are always visible; the
@@ -1645,6 +1643,7 @@ class GeneratorApp(tk.Tk):
                     ),
                 )
             self._playing_row = None
+            self._clear_pending_duplicate()
             if self._edit_index is not None and 0 <= self._edit_index < len(
                 self._edit_fragments
             ):
@@ -1670,8 +1669,12 @@ class GeneratorApp(tk.Tk):
             return self._edit_index
 
     def _on_editor_double_click(self, event):
-        """Jump the preview playhead to the double-clicked fragment and
-        play from there, so its timing can be auditioned immediately."""
+        """Seek the preview playhead to the double-clicked fragment.
+
+        While paused this only seeks (next Play starts there), unless the
+        "Play on double-click" toggle is on. While playing, playback
+        continues from the new position.
+        """
         item = self.editor_tree.identify_row(event.y)
         if not item:
             return
@@ -1688,13 +1691,21 @@ class GeneratorApp(tk.Tk):
             self._preview_needs_seek = True
             self._start_preview_audio(start)
             self._update_preview()
-        else:
+        elif self.dblclick_play_var.get():
             self._toggle_preview_play()
+        else:
+            self._preview_needs_seek = True
+            self._update_preview()
 
     def _on_editor_select(self, _event=None):
         index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
             return
+        if (
+            self._pending_duplicate_anchor is not None
+            and index != self._pending_duplicate_anchor
+        ):
+            self._clear_pending_duplicate()
         self._edit_index = index
         frag = self._edit_fragments[index]
         self.f_lyric_var.set(frag.get("lyric", ""))
@@ -1720,6 +1731,7 @@ class GeneratorApp(tk.Tk):
         self._apply_editor_edit()
 
     def _apply_editor_edit(self, *, silent=False, index=None):
+        implicit_index = index is None
         if index is None:
             index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
@@ -1743,6 +1755,14 @@ class GeneratorApp(tk.Tk):
                     "Lyric text can't be empty, start must be ≥ 0 and char delay > 0.",
                 )
             return False
+        if implicit_index and self._pending_duplicate_anchor is not None:
+            # Manual Apply of a staged duplicate: insert the copy after
+            # its anchor row, then fall through to write the field values
+            # into it (below), selecting the inserted fragment.
+            anchor = self._pending_duplicate_anchor
+            self._edit_fragments.insert(anchor + 1, dict(self._edit_fragments[anchor]))
+            index = anchor + 1
+            self._clear_pending_duplicate()
         frag = dict(self._edit_fragments[index])
         frag.update(
             {
@@ -1773,19 +1793,30 @@ class GeneratorApp(tk.Tk):
             self._log(f"Fragment {index + 1} updated (remember Save JSON).")
         return True
 
+    def _clear_pending_duplicate(self):
+        self._pending_duplicate_anchor = None
+        button = getattr(self, "apply_button", None)
+        if button is not None:
+            button.config(text="Apply")
+
     def _duplicate_fragment(self):
+        """Stage a duplicate of the selected fragment for manual Apply.
+
+        Nothing is inserted yet: the copy's values load into the fields
+        and pressing Apply (or a start nudge, which applies immediately)
+        inserts it after the selected row. Selecting another row cancels.
+        """
         index = self._selected_index()
         if index is None or not (0 <= index < len(self._edit_fragments)):
             messagebox.showwarning("Editor", "Select a fragment row first.")
             return
-        self._edit_fragments.insert(index + 1, dict(self._edit_fragments[index]))
-        self._edit_index = index + 1
-        self._populate_editor()
-        self._refresh_preview_from_edit()
+        self._pending_duplicate_anchor = index
         self._on_editor_select()
+        self.apply_button.config(text="Apply insert")
         self._log(
-            f"Duplicated fragment {index + 1} as {index + 2} — edit its "
-            "text/start (e.g. nudge +0.1s) to split the word."
+            f"Duplicate of fragment {index + 1} staged — edit the fields "
+            f"(e.g. split the text, nudge +0.1s), then Apply to insert it "
+            f"after row {index + 1}. Select another row to cancel."
         )
 
     def _add_fragment(self):
