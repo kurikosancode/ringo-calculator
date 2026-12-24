@@ -181,8 +181,12 @@ class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Ringo Lyrics Generator")
-        self.geometry("1180x820")
-        self.minsize(900, 680)
+        # Fit the actual screen: a fixed 1180x820 window overflows smaller
+        # (e.g. 768p) displays and cuts off the bottom controls.
+        width = min(1180, max(900, self.winfo_screenwidth() - 40))
+        height = min(820, max(640, self.winfo_screenheight() - 90))
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(900, width), min(680, height))
         self.files = []
         self._queue = queue.Queue()
         self._running = False
@@ -272,8 +276,23 @@ class GeneratorApp(tk.Tk):
             bordercolor=_ACCENT,
             relief="flat",
         )
+        style.configure(
+            "CompactAccent.TButton",
+            font=(_UI_FONT, 10, "bold"),
+            padding=(10, 5),
+            background=_ACCENT,
+            foreground="#ffffff",
+            bordercolor=_ACCENT,
+            relief="flat",
+        )
         style.map(
             "Accent.TButton",
+            background=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
+            foreground=[("active", "#ffffff"), ("disabled", "#ffffff")],
+            bordercolor=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
+        )
+        style.map(
+            "CompactAccent.TButton",
             background=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
             foreground=[("active", "#ffffff"), ("disabled", "#ffffff")],
             bordercolor=[("active", _ACCENT_HOVER), ("disabled", "#d0d5dd")],
@@ -377,12 +396,17 @@ class GeneratorApp(tk.Tk):
 
         paned = ttk.PanedWindow(root, orient="horizontal")
         paned.pack(fill="both", expand=True)
+        self._paned = paned
+        # Place the sash once mapped (see _place_left_sash): without this
+        # the left pane collapses to a sliver and its controls are cut off.
+        self.after(80, self._place_left_sash)
+        self.after(400, self._place_left_sash)
 
         # --- Left pane: scrollable column with all controls ---
         left_holder = tk.Frame(paned, highlightthickness=0, bg=_BG)
         paned.add(left_holder, weight=3)
         canvas = tk.Canvas(
-            left_holder, highlightthickness=0, borderwidth=0, bg=_BG
+            left_holder, highlightthickness=0, borderwidth=0, bg=_BG, width=520
         )
         scrollbar = ttk.Scrollbar(left_holder, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
@@ -447,7 +471,6 @@ class GeneratorApp(tk.Tk):
         self.trim_end_var = tk.StringVar()
         ttk.Entry(trim_row, textvariable=self.trim_end_var, width=7).pack(side="left", padx=2)
         ttk.Button(trim_row, text="Trim (sec)", command=self._trim_selected).pack(side="left", padx=6)
-        ttk.Label(trim_row, text="(end blank = to end)", style="Hint.TLabel").pack(side="left")
 
         player_row = ttk.Frame(files_frame)
         player_row.pack(fill="x", padx=8, pady=(0, 6))
@@ -468,8 +491,23 @@ class GeneratorApp(tk.Tk):
         self.trim_scale.bind("<ButtonRelease-1>", lambda _e: self._on_trim_scrub_end())
         self.trim_time_var = tk.StringVar(value="0.0s / 0.0s")
         ttk.Label(player_row, textvariable=self.trim_time_var).pack(side="left", padx=4)
-        ttk.Button(player_row, text="Set start", command=lambda: self._capture_trim_point(start=True)).pack(side="left", padx=2)
-        ttk.Button(player_row, text="Set end", command=lambda: self._capture_trim_point(start=False)).pack(side="left", padx=2)
+
+        # Capture buttons get their own row: the player row (Play + slider
+        # + time + both buttons) overflowed the pane at narrow widths.
+        capture_row = ttk.Frame(files_frame)
+        capture_row.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Label(capture_row, text="Capture trim point at playhead:").pack(side="left", padx=(0, 4))
+        self.trim_set_start_button = ttk.Button(
+            capture_row, text="Set start", command=lambda: self._capture_trim_point(start=True)
+        )
+        self.trim_set_start_button.pack(side="left", padx=2)
+        self.trim_set_end_button = ttk.Button(
+            capture_row, text="Set end", command=lambda: self._capture_trim_point(start=False)
+        )
+        self.trim_set_end_button.pack(side="left", padx=2)
+        ttk.Label(
+            capture_row, text="(blank end = to end)", style="Hint.TLabel"
+        ).pack(side="left", padx=(4, 0))
 
         fetch_frame = section(left, "Fetch a song online (YouTube via yt-dlp)")
         fetch_row = ttk.Frame(fetch_frame)
@@ -519,11 +557,11 @@ class GeneratorApp(tk.Tk):
             row=2, column=1, sticky="w", padx=(0, 18), pady=(6, 0)
         )
         ttk.Label(
-            grid, text="(show words this much earlier — Whisper timestamps land on the vowel)",
+            grid, text="(words appear earlier; Whisper lands on the vowel)",
             style="Hint.TLabel",
         ).grid(row=2, column=2, columnspan=3, sticky="w", pady=(6, 0))
 
-        ref = section(left, "Lyrics text — optional reference (exact wording, timed by alignment)")
+        ref = section(left, "Lyrics text (optional reference)")
         self.use_reference_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             ref,
@@ -551,13 +589,22 @@ class GeneratorApp(tk.Tk):
         ref_buttons.pack(fill="x", padx=8, pady=(2, 2))
         ttk.Button(ref_buttons, text="Load .txt...", command=self._load_lyrics_file).pack(side="left", padx=(0, 6))
         ttk.Button(ref_buttons, text="Clear", command=self._clear_lyrics).pack(side="left", padx=2)
-        ttk.Label(ref_buttons, text="Fetch from LRCLIB — Title:").pack(side="left", padx=(16, 4))
+        # LRCLIB fetch gets its own row: it overflowed the pane (and cut
+        # off the Fetch button) when sharing the Load/Clear row.
+        ref_fetch_row = ttk.Frame(ref)
+        ref_fetch_row.pack(fill="x", padx=8, pady=(2, 6))
+        ttk.Label(ref_fetch_row, text="Fetch from LRCLIB — Title:").pack(side="left", padx=(0, 4))
         self.title_var = tk.StringVar()
-        ttk.Entry(ref_buttons, textvariable=self.title_var, width=18).pack(side="left", padx=2)
-        ttk.Label(ref_buttons, text="Artist:").pack(side="left", padx=(8, 4))
+        ttk.Entry(ref_fetch_row, textvariable=self.title_var, width=18).pack(
+            side="left", fill="x", expand=True, padx=2
+        )
+        ttk.Label(ref_fetch_row, text="Artist:").pack(side="left", padx=(8, 4))
         self.artist_var = tk.StringVar()
-        ttk.Entry(ref_buttons, textvariable=self.artist_var, width=14).pack(side="left", padx=2)
-        ttk.Button(ref_buttons, text="Fetch", command=self._fetch_into_box).pack(side="left", padx=6)
+        ttk.Entry(ref_fetch_row, textvariable=self.artist_var, width=12).pack(side="left", padx=2)
+        self.fetch_lyrics_button = ttk.Button(
+            ref_fetch_row, text="Fetch", command=self._fetch_into_box
+        )
+        self.fetch_lyrics_button.pack(side="left", padx=6)
         ttk.Label(
             ref,
             text="Tip: after fetching, delete lines that aren't in your MP3 clip before generating.",
@@ -586,7 +633,7 @@ class GeneratorApp(tk.Tk):
         right = ttk.Frame(paned, padding=(10, 0, 0, 0))
         paned.add(right, weight=2)
 
-        preview = section(right, "Calculator preview — song audio + display typing in sync")
+        preview = section(right, "Calculator preview")
         screen = tk.Frame(
             preview,
             bg=_PANEL,
@@ -599,14 +646,22 @@ class GeneratorApp(tk.Tk):
         screen.pack(fill="x", padx=8, pady=(6, 2))
         self.preview_label = tk.Label(
             screen, text="Generate timings (or load a JSON) to preview",
-            anchor="e", justify="right", wraplength=460,
+            anchor="e", justify="right", wraplength=340,
             bg=_PANEL, fg=_TEXT, font=(_UI_FONT, 18, "bold"), height=2,
         )
         self.preview_label.pack(fill="x", padx=10, pady=8)
+        # Keep wrapping matched to the actual display width so text is
+        # not clipped when the window/pane is narrow.
+        screen.bind(
+            "<Configure>",
+            lambda e: self.preview_label.config(
+                wraplength=max(120, e.width - 24)
+            ),
+        )
         controls = ttk.Frame(preview)
         controls.pack(fill="x", padx=8, pady=(0, 6))
         self.preview_play_button = ttk.Button(
-            controls, text="Play preview", command=self._toggle_preview_play
+            controls, text="Play", command=self._toggle_preview_play
         )
         self.preview_play_button.pack(side="left", padx=(0, 4))
         self.preview_scale_var = tk.DoubleVar(value=0.0)
@@ -624,7 +679,7 @@ class GeneratorApp(tk.Tk):
         ttk.Label(controls, textvariable=self.preview_time_var).pack(side="left", padx=4)
         ttk.Button(controls, text="Load JSON...", command=self._load_preview_file).pack(side="left", padx=(4, 0))
 
-        editor = section(right, "Timing editor — select a fragment, change it, Apply, then Save JSON")
+        editor = section(right, "Timing editor")
         editor.pack(fill="both", expand=True)
         tree_frame = ttk.Frame(editor)
         self.editor_tree = ttk.Treeview(
@@ -633,17 +688,17 @@ class GeneratorApp(tk.Tk):
             show="headings", selectmode="browse", height=10,
         )
         headings = {
-            "num": ("#", 34),
-            "lyric": ("Lyric", 200),
-            "start": ("Start (s)", 70),
-            "delay": ("Char delay", 76),
-            "newline": ("New line", 62),
-            "color": ("Color", 70),
+            "num": ("#", 28, 24),
+            "lyric": ("Lyric", 120, 70),
+            "start": ("Start (s)", 72, 40),
+            "delay": ("Char delay", 92, 44),
+            "newline": ("New line", 74, 40),
+            "color": ("Color", 60, 38),
         }
-        for column, (title, width) in headings.items():
+        for column, (title, width, minwidth) in headings.items():
             self.editor_tree.heading(column, text=title)
             self.editor_tree.column(
-                column, width=width,
+                column, width=width, minwidth=minwidth,
                 anchor="center" if column != "lyric" else "w",
                 stretch=(column == "lyric"),
             )
@@ -654,19 +709,20 @@ class GeneratorApp(tk.Tk):
         self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
 
         fields = ttk.Frame(editor)
+        fields.columnconfigure(1, weight=1)
         ttk.Label(fields, text="Lyric:").grid(row=0, column=0, sticky="e", padx=(0, 4))
         self.f_lyric_var = tk.StringVar()
-        self.f_lyric_entry = ttk.Entry(fields, textvariable=self.f_lyric_var, width=30)
-        self.f_lyric_entry.grid(row=0, column=1, sticky="w", padx=(0, 10))
+        self.f_lyric_entry = ttk.Entry(fields, textvariable=self.f_lyric_var, width=26)
+        self.f_lyric_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10))
         ttk.Label(fields, text="Start (s):").grid(row=0, column=2, sticky="e", padx=(0, 4))
         self.f_start_var = tk.StringVar()
-        self.f_start_entry = ttk.Entry(fields, textvariable=self.f_start_var, width=10)
+        self.f_start_entry = ttk.Entry(fields, textvariable=self.f_start_var, width=9)
         self.f_start_entry.grid(row=0, column=3, sticky="w", padx=(0, 4))
         ttk.Button(fields, text="-0.1s", width=6, command=lambda: self._nudge_start(-0.1)).grid(row=0, column=4, padx=1)
         ttk.Button(fields, text="+0.1s", width=6, command=lambda: self._nudge_start(0.1)).grid(row=0, column=5, padx=1)
         ttk.Label(fields, text="Delay:").grid(row=1, column=0, sticky="e", padx=(0, 4), pady=(6, 0))
         self.f_delay_var = tk.StringVar()
-        self.f_delay_entry = ttk.Entry(fields, textvariable=self.f_delay_var, width=10)
+        self.f_delay_entry = ttk.Entry(fields, textvariable=self.f_delay_var, width=8)
         self.f_delay_entry.grid(row=1, column=1, sticky="w", pady=(6, 0))
         for entry in (self.f_lyric_entry, self.f_start_entry, self.f_delay_entry):
             entry.bind("<Return>", lambda _e: self._apply_editor_edit())
@@ -676,29 +732,34 @@ class GeneratorApp(tk.Tk):
         ).grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Label(fields, text="Color:").grid(row=1, column=4, sticky="e", padx=(0, 4), pady=(6, 0))
         self.f_color_var = tk.StringVar(value="black")
-        ttk.Combobox(
-            fields, textvariable=self.f_color_var, state="readonly", width=11,
+        self.f_color_combo = ttk.Combobox(
+            fields, textvariable=self.f_color_var, state="readonly", width=9,
             values=_COLOR_CHOICES,
-        ).grid(row=1, column=5, sticky="w", pady=(6, 0))
+        )
+        self.f_color_combo.grid(row=1, column=5, sticky="w", pady=(6, 0))
 
+        # Two rows: clam buttons have a ~110px minimum width, so five in
+        # one row overflow the editor pane and push Save JSON off-screen.
         edit_buttons = ttk.Frame(editor)
-        ttk.Button(edit_buttons, text="Apply edit", style="Accent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 6))
-        ttk.Button(edit_buttons, text="Add fragment", command=self._add_fragment).pack(side="left", padx=3)
-        ttk.Button(edit_buttons, text="Delete", command=self._delete_fragment).pack(side="left", padx=3)
-        ttk.Button(edit_buttons, text="Sort by time", command=self._sort_fragments).pack(side="left", padx=3)
-        ttk.Button(edit_buttons, text="Save JSON", command=self._save_editor_json).pack(side="right", padx=3)
+        edit_row_top = ttk.Frame(edit_buttons)
+        edit_row_top.pack(fill="x", pady=(0, 4))
+        ttk.Button(edit_row_top, text="Apply", style="CompactAccent.TButton", command=self._apply_editor_edit).pack(side="left", padx=(0, 4))
+        ttk.Button(edit_row_top, text="Add", command=self._add_fragment).pack(side="left", padx=2)
+        ttk.Button(edit_row_top, text="Delete", command=self._delete_fragment).pack(side="left", padx=2)
+        edit_row_bottom = ttk.Frame(edit_buttons)
+        edit_row_bottom.pack(fill="x")
+        ttk.Button(edit_row_bottom, text="Sort", command=self._sort_fragments).pack(side="left", padx=2)
+        self.save_json_button = ttk.Button(
+            edit_row_bottom, text="Save JSON", command=self._save_editor_json
+        )
+        self.save_json_button.pack(side="right", padx=2)
 
         shift_row = ttk.Frame(editor)
-        ttk.Label(shift_row, text="Shift all by (seconds):").pack(side="left", padx=(0, 4))
+        ttk.Label(shift_row, text="Shift all (s):").pack(side="left", padx=(0, 4))
         self.shift_var = tk.StringVar(value="0.0")
-        ttk.Entry(shift_row, textvariable=self.shift_var, width=9).pack(side="left", padx=2)
+        ttk.Entry(shift_row, textvariable=self.shift_var, width=7).pack(side="left", padx=2)
         ttk.Button(shift_row, text="Shift all", command=self._shift_all_fragments).pack(side="left", padx=6)
-        ttk.Button(shift_row, text="Smooth delays", command=self._smooth_editor_delays).pack(side="left", padx=2)
-        ttk.Label(
-            shift_row,
-            text="Use Shift if everything feels early/late; Smooth if typing speed jumps around.",
-            style="Hint.TLabel",
-        ).pack(side="left", padx=8)
+        ttk.Button(shift_row, text="Smooth", command=self._smooth_editor_delays).pack(side="left", padx=2)
 
         speed_row = ttk.Frame(editor)
         ttk.Label(speed_row, text="Char speed (all):").pack(side="left", padx=(0, 4))
@@ -711,7 +772,7 @@ class GeneratorApp(tk.Tk):
         ).pack(side="left", padx=6)
         ttk.Label(
             speed_row,
-            text=">1 types faster, <1 slower — scales every charDelay. Save JSON to keep.",
+            text=">1 faster, <1 slower",
             style="Hint.TLabel",
         ).pack(side="left", padx=8)
 
@@ -728,6 +789,30 @@ class GeneratorApp(tk.Tk):
 
     def _on_left_wheel(self, event):
         self._left_canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def _place_left_sash(self):
+        """Position the paned sash at ~56% so the left controls are visible.
+
+        ttk.PanedWindow otherwise allocates the scrollable left pane its
+        (tiny) requested width and squeezes it to a sliver, cutting off
+        the song list and trim controls. Runs shortly after mapping;
+        skipped once the window is too small to measure, then retried.
+        """
+        paned = getattr(self, "_paned", None)
+        if paned is None:
+            return
+        width = paned.winfo_width()
+        if width <= 1:
+            self.after(100, self._place_left_sash)
+            return
+        pos = int(width * 0.56)
+        try:
+            self.tk.call(paned._w, "sashpos", 0, pos)
+        except Exception:
+            try:
+                paned.sash_place(0, pos, 0)
+            except Exception:
+                pass
 
     # ---------- helpers ----------
     def _log(self, message):
@@ -1107,7 +1192,14 @@ class GeneratorApp(tk.Tk):
             return
         self._on_song_selected() if self._trim_duration == 0 else None
         # The calculator preview and trim player share the one music channel.
+        # Stopping the preview stops the channel outright — including a
+        # paused trim track — so invalidate the trim audio state here;
+        # otherwise resume would unpause() a stopped stream (silence).
         self._stop_preview_playback()
+        self._trim_audio_loaded = None
+        self._trim_audio_paused = False
+        self._trim_audio_playing = False
+        self._trim_needs_seek = False
         pygame = self._ensure_pygame()
         if pygame is None:
             return
@@ -1311,8 +1403,14 @@ class GeneratorApp(tk.Tk):
         pygame = self._ensure_pygame()
         if pygame is None or not self._preview_audio_path:
             return
-        # Share the single music channel with the trim player.
+        # Share the single music channel with the trim player. Stopping it
+        # kills any paused preview track too, so invalidate the preview
+        # audio state; otherwise resume would unpause() a stopped stream.
         self._stop_trim_playback(stop_audio=True)
+        self._preview_audio_loaded = None
+        self._preview_audio_paused = False
+        self._preview_audio_playing = False
+        self._preview_needs_seek = False
         try:
             if self._preview_audio_loaded != self._preview_audio_path:
                 pygame.mixer.music.load(self._preview_audio_path)
@@ -1383,7 +1481,7 @@ class GeneratorApp(tk.Tk):
             position = 0.0
             self.preview_scale_var.set(0.0)
         self._preview_playing = True
-        self.preview_play_button.config(text="Pause preview")
+        self.preview_play_button.config(text="Pause")
         self._start_preview_audio(position)
         self._preview_tick()
 
@@ -1396,7 +1494,7 @@ class GeneratorApp(tk.Tk):
             except Exception:
                 pass
             self._preview_after = None
-        self.preview_play_button.config(text="Play preview")
+        self.preview_play_button.config(text="Play")
         if pause_audio:
             self._pause_preview_audio()
         else:
