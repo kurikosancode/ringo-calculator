@@ -294,6 +294,7 @@ class GeneratorApp(tk.Tk):
         self._playing_row = None
         self._pending_duplicate_anchor = None
         self._loaded_field_values = None
+        self._field_selection = ()
         self._drag_anchor = None
         self._drag_moved = False
         self._drag_add_mode = False
@@ -879,6 +880,12 @@ class GeneratorApp(tk.Tk):
             values=_COLOR_CHOICES,
         )
         self.f_color_combo.grid(row=1, column=5, sticky="w", pady=(6, 0))
+        # Commit immediately when a color is picked from the dropdown —
+        # focus-out alone is unreliable here (the combo keeps focus after
+        # a selection, so batch color edits could be missed).
+        self.f_color_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._commit_editor_fields()
+        )
         # Auto-apply edits when a field loses focus (also on row switch,
         # via _on_editor_select) — no Apply click needed to avoid losing
         # changes, though the Apply button still works manually.
@@ -2151,6 +2158,13 @@ class GeneratorApp(tk.Tk):
             "newLine": bool(frag.get("newLine", False)),
             "color": color if color in _COLOR_CHOICES else "black",
         }
+        # Selection these fields were loaded for (used to batch-commit
+        # to the right rows when the selection changes mid-edit).
+        tree = getattr(self, "editor_tree", None)
+        if tree is not None:
+            self._field_selection = tuple(
+                int(i) for i in tree.selection() if i.isdigit()
+            )
 
     def _values_match_fragment(self, index, values):
         frag = self._edit_fragments[index]
@@ -2182,7 +2196,9 @@ class GeneratorApp(tk.Tk):
             return False
         return self._values_match_fragment(index, values)
 
-    def _commit_editor_fields(self, *, jump_preview=True, silent=True, batch=True):
+    def _commit_editor_fields(
+        self, *, jump_preview=True, silent=True, batch=True, batch_targets=None
+    ):
         """Auto-apply pending field edits to the loaded fragment.
 
         Returns True when there is nothing to commit or the commit
@@ -2198,6 +2214,7 @@ class GeneratorApp(tk.Tk):
             index=self._edit_index,
             jump_preview=jump_preview,
             batch=batch,
+            batch_targets=batch_targets,
         )
         if not ok:
             self._load_fields_from(self._edit_index)
@@ -2261,7 +2278,11 @@ class GeneratorApp(tk.Tk):
                     # of inserting an exact copy on selection change.
                     self._clear_pending_duplicate()
                     pending_anchor = None
-                elif not self._commit_editor_fields(jump_preview=False, batch=False):
+                elif not self._commit_editor_fields(
+                    jump_preview=False,
+                    batch=True,
+                    batch_targets=getattr(self, "_field_selection", None),
+                ):
                     messagebox.showwarning(
                         "Editor",
                         "Fix the start/delay values before switching rows.",
@@ -2309,7 +2330,13 @@ class GeneratorApp(tk.Tk):
         self._apply_editor_edit(batch=True)
 
     def _apply_editor_edit(
-        self, *, silent=False, index=None, jump_preview=True, batch=False
+        self,
+        *,
+        silent=False,
+        index=None,
+        jump_preview=True,
+        batch=False,
+        batch_targets=None,
     ):
         if index is None:
             index = self._selected_index()
@@ -2343,7 +2370,12 @@ class GeneratorApp(tk.Tk):
         }
         batch_count = 1
         inserted_anchor = None
-        targets = self._selected_indices() if batch else [index]
+        if batch_targets is not None:
+            targets = [
+                i for i in batch_targets if 0 <= i < len(self._edit_fragments)
+            ]
+        else:
+            targets = self._selected_indices() if batch else [index]
         if (
             self._pending_duplicate_anchor is not None
             and index == self._pending_duplicate_anchor
@@ -2453,6 +2485,10 @@ class GeneratorApp(tk.Tk):
             )
         if restored and self.editor_tree.selection() != restored:
             self.editor_tree.selection_set(restored)
+        # Refresh the dirty-baseline to the just-written values so the
+        # next batch edit compares against current state (e.g. changing
+        # color back to the originally loaded color is still a change).
+        self._load_fields_from(index)
         self._refresh_preview_from_edit()
         if jump_preview:
             # Jump the preview to the edited fragment so the change is
