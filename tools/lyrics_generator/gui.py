@@ -243,7 +243,7 @@ def scale_char_delays(fragments, speed):
 class GeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Ringo Lyrics Generator")
+        self.title("Ringo Lyrics")
         self._prefs = self._read_prefs_file()
         # Fit the actual screen: a fixed 1180x820 window overflows smaller
         # (e.g. 768p) displays and cuts off the bottom controls. A saved
@@ -471,7 +471,7 @@ class GeneratorApp(tk.Tk):
             self.iconphoto(True, self._logo_image)
         except Exception:
             self._logo_image = None
-        ttk.Label(header, text="Ringo Lyrics Generator", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="Ringo Lyrics", style="Title.TLabel").pack(side="left")
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(header, textvariable=self.status_var, style="Hint.TLabel").pack(side="right")
 

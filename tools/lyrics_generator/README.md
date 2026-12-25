@@ -115,7 +115,7 @@ has a waveform strip — click it to seek. Model/language/folders/toggles
 and window size are remembered in `gui_prefs.json` between launches.
 
 On Linux, `./install-desktop-shortcut.sh` creates start-menu and Desktop
-launchers ("Ringo Lyrics Generator") using the transparent app icon and
+launchers ("Ringo Lyrics") using the transparent app icon and
 the venv python when present.
 
 ## Notes

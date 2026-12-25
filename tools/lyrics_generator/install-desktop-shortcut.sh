@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs "Ringo Lyrics Generator" launchers:
+# Installs "Ringo Lyrics" launchers:
 #   - start-menu entry (~/.local/share/applications)
 #   - Desktop icon (~/Desktop, or $(xdg-user-dir DESKTOP))
 # Uses the venv python (tools/lyrics_generator/.venv) when present and
@@ -27,7 +27,7 @@ write_desktop() {
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Ringo Lyrics Generator
+Name=Ringo Lyrics
 Comment=Generate lyric timing JSON from MP3s
 Exec="$PYTHON" "$SCRIPT_DIR/gui.py"
 Icon=$ICON
@@ -43,12 +43,16 @@ EOF
   fi
 }
 
-write_desktop "$APPS_DIR/ringo-lyrics-generator.desktop"
-echo "Installed start-menu entry: $APPS_DIR/ringo-lyrics-generator.desktop"
+# Remove launchers under the old name so there are no duplicates.
+rm -f "$APPS_DIR/ringo-lyrics-generator.desktop" \
+      "$DESKTOP_FOLDER/Ringo Lyrics Generator.desktop"
+
+write_desktop "$APPS_DIR/ringo-lyrics.desktop"
+echo "Installed start-menu entry: $APPS_DIR/ringo-lyrics.desktop"
 
 if [ -d "$DESKTOP_FOLDER" ]; then
-  write_desktop "$DESKTOP_FOLDER/Ringo Lyrics Generator.desktop"
-  echo "Installed Desktop shortcut: $DESKTOP_FOLDER/Ringo Lyrics Generator.desktop"
+  write_desktop "$DESKTOP_FOLDER/Ringo Lyrics.desktop"
+  echo "Installed Desktop shortcut: $DESKTOP_FOLDER/Ringo Lyrics.desktop"
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
