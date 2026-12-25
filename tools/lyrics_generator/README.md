@@ -97,12 +97,17 @@ display selects that fragment, and double-clicking a row seeks the
 playhead to it (toggle *Play on double-click in editor* to also play).
 Ctrl/Shift-click or dragging selects multiple rows — **Delete** and
 **Duplicate** act on the whole selection, and field edits apply to all
-selected rows at once (delay/color/new-line set absolutely, start time
-shifted by the same delta as the first row, lyric text to the first row
-only). **Publish** sends the edited
+selected rows *per changed attribute*: only the delay/color/new-line
+values you actually change are stamped onto every selected row (other
+attributes keep each row's own values), start time shifts every selected
+row by the first row's delta, and lyric text goes to the first row only.
+The selection is preserved across commits. **Publish** sends the edited
 MP3 + timings to the cloud library folder (updates `index.json`) and
 automatically commits + pushes that repo, so the song is live in the
-app's Sync right away. Mouse-wheel scrolling works over any pane (left
+app's Sync right away. Publishing a song whose MP3 filename already
+exists in the library **replaces** that entry (no duplicate), so to edit
+an uploaded song: **From library...** in the Songs section → pick the
+MP3 → tweak timings → **Publish**. Mouse-wheel scrolling works over any pane (left
 controls, editor, text boxes). Shortcuts: `Space` preview play/pause,
 `Ctrl+D` stage a duplicate (Apply/edit to insert), `Ctrl+Z` undo,
 `Delete` remove fragment, `↑/↓` move between fragments. The trim player

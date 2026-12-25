@@ -293,6 +293,7 @@ class GeneratorApp(tk.Tk):
         self._edit_index = None
         self._playing_row = None
         self._pending_duplicate_anchor = None
+        self._loaded_field_values = None
         self._drag_anchor = None
         self._drag_moved = False
         self._drag_add_mode = False
@@ -558,6 +559,7 @@ class GeneratorApp(tk.Tk):
         ttk.Button(buttons, text="Add files...", command=self._add_files, width=14).pack(fill="x", pady=2)
         ttk.Button(buttons, text="Add folder...", command=self._add_folder, width=14).pack(fill="x", pady=2)
         ttk.Button(buttons, text="Remove selected", command=self._remove_selected, width=14).pack(fill="x", pady=2)
+        ttk.Button(buttons, text="From library...", command=self._open_from_library, width=14).pack(fill="x", pady=2)
 
         ttk.Label(files_frame, text="Output folder for timing JSON:").pack(anchor="w", padx=8, pady=(4, 0))
         self.output_var = tk.StringVar(value=str(SCRIPT_DIR / "output"))
@@ -1762,6 +1764,34 @@ class GeneratorApp(tk.Tk):
         elif self._preview_fragments:
             self._log("Preview ready (no audio file found — text only).")
 
+    def _load_timing_json(self, path):
+        """Load a timing JSON into preview + editor, finding its MP3."""
+        try:
+            fragments = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as error:
+            messagebox.showerror("Preview", f"Could not read that JSON: {error}")
+            return False
+        if not isinstance(fragments, list):
+            messagebox.showerror("Preview", "That JSON is not a fragment list.")
+            return False
+        audio_path = None
+        for candidate in (
+            path.with_suffix(".mp3"),
+            path.parent.parent / "songs" / (path.stem + ".mp3"),
+            PROJECT_ROOT / "assets" / "songs" / (path.stem + ".mp3"),
+        ):
+            if candidate.is_file():
+                audio_path = candidate
+                break
+        if audio_path is None:
+            for path_in_list in self.files:
+                if path_in_list.stem == path.stem:
+                    audio_path = path_in_list
+                    break
+        self._load_preview(fragments, audio_path)
+        self._load_editor(fragments, str(path))
+        return True
+
     def _load_preview_file(self):
         picked = filedialog.askopenfilename(
             title="Timing JSON to preview/edit",
@@ -1770,25 +1800,47 @@ class GeneratorApp(tk.Tk):
         )
         if not picked:
             return
-        path = Path(picked)
-        try:
-            fragments = json.loads(path.read_text(encoding="utf-8"))
-        except Exception as error:
-            messagebox.showerror("Preview", f"Could not read that JSON: {error}")
+        self._load_timing_json(Path(picked))
+
+    def _open_from_library(self):
+        """Open an already-uploaded cloud song for editing.
+
+        Picks the MP3 from the library's songs/ folder and loads its
+        timing JSON from json/ alongside it. Republishing afterwards
+        replaces the same entry (matched by filename stem) — no need
+        to delete anything first.
+        """
+        library = Path(self.library_var.get().strip() or str(DEFAULT_LIBRARY))
+        songs_dir = library / "songs"
+        picked = filedialog.askopenfilename(
+            title="Open cloud library song",
+            initialdir=str(songs_dir if songs_dir.is_dir() else DEFAULT_LIBRARY / "songs"),
+            filetypes=[("Audio", "*.mp3 *.wav"), ("All files", "*.*")],
+        )
+        if not picked:
             return
-        if not isinstance(fragments, list):
-            messagebox.showerror("Preview", "That JSON is not a fragment list.")
+        audio = Path(picked)
+        if audio.parent.name == "songs":
+            json_path = audio.parent.parent / "json" / (audio.stem + ".json")
+        else:
+            json_path = audio.with_suffix(".json")
+        if audio not in self.files:
+            self.files.append(audio)
+            self.file_list.insert("end", str(audio))
+        self._select_file_at(self.files.index(audio))
+        if not json_path.is_file():
+            messagebox.showwarning(
+                "Cloud library",
+                f"No timing JSON found for this song yet:\n{json_path}\n\n"
+                "Add it like a new song (the MP3 is in the list above).",
+            )
             return
-        audio_path = None
-        for candidate in (
-            path.with_suffix(".mp3"),
-            PROJECT_ROOT / "assets" / "songs" / (path.stem + ".mp3"),
-        ):
-            if candidate.is_file():
-                audio_path = candidate
-                break
-        self._load_preview(fragments, audio_path)
-        self._load_editor(fragments, str(path))
+        if self._load_timing_json(json_path):
+            self._preview_audio_path = str(audio)
+            self._log(
+                f"Opened '{audio.name}' from the cloud library — edit "
+                "the timings, then Publish to replace the uploaded song."
+            )
 
     def _update_preview(self):
         position = float(self.preview_scale_var.get())
@@ -1947,6 +1999,7 @@ class GeneratorApp(tk.Tk):
         self._edit_source_path = source_path
         self._edit_index = None
         self._undo_stack = []
+        self._loaded_field_values = None
         self._populate_editor()
         self._clear_editor_fields()
 
@@ -1983,6 +2036,7 @@ class GeneratorApp(tk.Tk):
             self.editor_tree.bind("<<TreeviewSelect>>", self._on_editor_select)
 
     def _clear_editor_fields(self):
+        self._loaded_field_values = None
         self.f_lyric_var.set("")
         self.f_start_var.set("")
         self.f_delay_var.set("")
@@ -2087,6 +2141,16 @@ class GeneratorApp(tk.Tk):
         self.f_newline_var.set(bool(frag.get("newLine")))
         color = frag.get("color", "black")
         self.f_color_var.set(color if color in _COLOR_CHOICES else "black")
+        # Baseline for batch edits: only attributes the user actually
+        # changes from these loaded values are stamped onto the other
+        # selected rows; untouched attributes keep each row's own values.
+        self._loaded_field_values = {
+            "lyric": frag.get("lyric", ""),
+            "startTime": round(float(frag.get("startTime", 0)), 3),
+            "charDelay": round(float(frag.get("charDelay", 0.07) or 0.07), 4),
+            "newLine": bool(frag.get("newLine", False)),
+            "color": color if color in _COLOR_CHOICES else "black",
+        }
 
     def _values_match_fragment(self, index, values):
         frag = self._edit_fragments[index]
@@ -2278,6 +2342,7 @@ class GeneratorApp(tk.Tk):
             "color": self.f_color_var.get(),
         }
         batch_count = 1
+        inserted_anchor = None
         targets = self._selected_indices() if batch else [index]
         if (
             self._pending_duplicate_anchor is not None
@@ -2291,36 +2356,54 @@ class GeneratorApp(tk.Tk):
             anchor = self._pending_duplicate_anchor
             self._edit_fragments.insert(anchor + 1, dict(self._edit_fragments[anchor]))
             index = anchor + 1
+            inserted_anchor = anchor
             self._clear_pending_duplicate()
         elif len(targets) > 1:
-            # Batch-edit the whole selection: lyric goes to the first row
-            # only; start time shifts every selected row by the same
-            # delta as the first (preserving spacing); delay, newline and
-            # color are set on all selected rows.
+            # Batch-edit the whole selection, per attribute: only values
+            # the user actually changed (vs the loaded baseline) are
+            # stamped onto the other rows — untouched attributes keep
+            # each row's own values. Lyric goes to the first row only;
+            # start shifts every selected row by the first row's delta
+            # (preserving spacing).
             first = targets[0]
+            loaded = getattr(self, "_loaded_field_values", None) or {}
+            dirty = {
+                "charDelay": loaded.get("charDelay") != new_values["charDelay"],
+                "color": loaded.get("color") != new_values["color"],
+                "newLine": loaded.get("newLine") != new_values["newLine"],
+            }
             delta_start = round(
                 new_values["startTime"]
                 - round(float(self._edit_fragments[first].get("startTime", 0)), 3),
                 3,
             )
-            unchanged = (
-                delta_start == 0
-                and self._values_match_fragment(first, new_values)
-                and all(
-                    self._values_match_fragment(
-                        i,
-                        {
-                            **new_values,
-                            "lyric": self._edit_fragments[i].get("lyric", ""),
-                            "startTime": round(
-                                float(self._edit_fragments[i].get("startTime", 0)), 3
-                            ),
-                        },
-                    )
-                    for i in targets[1:]
-                )
-            )
-            if unchanged:
+
+            def _color_of(i):
+                color = self._edit_fragments[i].get("color", "black")
+                return color if color in _COLOR_CHOICES else "black"
+
+            def _would_change(i):
+                if i == first:
+                    return not self._values_match_fragment(i, new_values)
+                frag_i = self._edit_fragments[i]
+                if delta_start != 0:
+                    return True
+                if (
+                    dirty["charDelay"]
+                    and round(float(frag_i.get("charDelay", 0.07) or 0.07), 4)
+                    != new_values["charDelay"]
+                ):
+                    return True
+                if dirty["color"] and _color_of(i) != new_values["color"]:
+                    return True
+                if (
+                    dirty["newLine"]
+                    and bool(frag_i.get("newLine", False)) != new_values["newLine"]
+                ):
+                    return True
+                return False
+
+            if not any(_would_change(i) for i in targets):
                 return True
             self._push_undo_snapshot()
             for i in targets:
@@ -2335,9 +2418,12 @@ class GeneratorApp(tk.Tk):
                         ),
                         3,
                     )
-                    frag_i["charDelay"] = new_values["charDelay"]
-                    frag_i["color"] = new_values["color"]
-                    frag_i["newLine"] = new_values["newLine"]
+                    if dirty["charDelay"]:
+                        frag_i["charDelay"] = new_values["charDelay"]
+                    if dirty["color"]:
+                        frag_i["color"] = new_values["color"]
+                    if dirty["newLine"]:
+                        frag_i["newLine"] = new_values["newLine"]
                 self._edit_fragments[i] = frag_i
             batch_count = len(targets)
             index = first
@@ -2351,7 +2437,22 @@ class GeneratorApp(tk.Tk):
         frag.update(new_values)
         self._edit_fragments[index] = frag
         self._edit_index = index
+        selection_before = self.editor_tree.selection()
         self._populate_editor()
+        # Populate collapses the tree selection to _edit_index; restore
+        # the user's (possibly multi-row) selection so batch editing
+        # doesn't deselect everything after the first commit.
+        if inserted_anchor is not None:
+            restored = (str(index),)
+        else:
+            restored = tuple(
+                item
+                for item in selection_before
+                if item.isdigit()
+                and 0 <= int(item) < len(self._edit_fragments)
+            )
+        if restored and self.editor_tree.selection() != restored:
+            self.editor_tree.selection_set(restored)
         self._refresh_preview_from_edit()
         if jump_preview:
             # Jump the preview to the edited fragment so the change is

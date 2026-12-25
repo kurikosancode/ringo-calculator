@@ -217,7 +217,9 @@ def publish_song(library_dir, audio_path, fragments, title=None):
     json_dir.mkdir(parents=True, exist_ok=True)
 
     stem = audio_path.stem
-    shutil.copy2(audio_path, songs_dir / audio_path.name)
+    dest = songs_dir / audio_path.name
+    if audio_path.resolve() != dest.resolve():
+        shutil.copy2(audio_path, dest)
     (json_dir / f"{stem}.json").write_text(
         json.dumps(fragments, ensure_ascii=False, indent=2), encoding="utf-8"
     )
